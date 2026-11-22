@@ -624,45 +624,21 @@ function commit.run_system_ops(opts)
       log.warn("ldconfig failed (non-fatal, but libraries may not be found at runtime)")
     end
 
-    -- Image-loader / desktop caches, regenerated per install so a fresh
-    -- system reaches full icon and menu state without manual steps: only
-    -- png/jpeg loaders are builtin to gdk-pixbuf (svg/gif/tiff resolve
-    -- through the loaders cache), and desktop/menu association lookups
-    -- read the desktop database. Best-effort, like ldconfig above. On a
-    -- non-host root the paths are rooted (gdk-pixbuf runs via chroot so
-    -- the recorded module paths are the tree's own), and steps whose
-    -- inputs are absent from the tree are skipped outright.
+    -- Desktop/menu association lookups read the desktop database, so it is
+    -- refreshed per install to keep MIME handlers current (mimeinfo.cache).
+    -- Best-effort, like ldconfig above. On a non-host root the path is
+    -- rooted and the step is skipped when the tree ships no applications
+    -- directory. The gdk-pixbuf loaders cache and the icon theme caches are
+    -- deliberately not regenerated: the loaders cache proved unnecessary,
+    -- and GTK falls back to directory scanning when an icon cache is absent.
     if on_host then
-      log.step("Regenerating gdk-pixbuf loaders cache")
-      if path.run("gdk-pixbuf-query-loaders --update-cache") then
-        log.ok("gdk-pixbuf loaders.cache updated")
-      else
-        log.warn("gdk-pixbuf-query-loaders failed (non-fatal, dynamic loaders may be unreachable)")
-      end
-
       log.step("Updating desktop database")
       if path.run("update-desktop-database /usr/share/applications") then
         log.ok("desktop database updated")
       else
         log.warn("update-desktop-database failed (non-fatal, menu associations may be stale)")
       end
-
-      log.step("Updating icon theme caches")
-      if path.run("for d in /usr/share/icons/*/; do if [ -f \"$d/index.theme\" ]; then gtk-update-icon-cache -q -f -t \"$d\" || true; fi; done") then
-        log.ok("icon theme caches updated")
-      else
-        log.warn("gtk-update-icon-cache failed (non-fatal)")
-      end
     else
-      if path.exists(path.join(r, "usr/bin/gdk-pixbuf-query-loaders")) then
-        log.step("Regenerating gdk-pixbuf loaders cache")
-        if path.run("chroot " .. path.quote(r) .. " /usr/bin/gdk-pixbuf-query-loaders --update-cache") then
-          log.ok("gdk-pixbuf loaders.cache updated")
-        else
-          log.warn("gdk-pixbuf-query-loaders failed (non-fatal, dynamic loaders may be unreachable)")
-        end
-      end
-
       local appdir = path.join(r, "usr/share/applications")
       if path.exists(appdir) then
         log.step("Updating desktop database")
@@ -670,16 +646,6 @@ function commit.run_system_ops(opts)
           log.ok("desktop database updated")
         else
           log.warn("update-desktop-database failed (non-fatal, menu associations may be stale)")
-        end
-      end
-
-      local iconroot = path.join(r, "usr/share/icons")
-      if path.exists(iconroot) then
-        log.step("Updating icon theme caches")
-        if path.run("for d in " .. path.quote(iconroot) .. "/*/; do if [ -f \"$d/index.theme\" ]; then gtk-update-icon-cache -q -f -t \"$d\" || true; fi; done") then
-          log.ok("icon theme caches updated")
-        else
-          log.warn("gtk-update-icon-cache failed (non-fatal)")
         end
       end
     end
