@@ -69,6 +69,7 @@ local COLOR = wants_color()
 
 local C = {
   reset = "\27[0m",
+  blue = "\27[34m",
   cyan = "\27[36m",
   green = "\27[32m",
   yellow = "\27[33m",
@@ -76,18 +77,45 @@ local C = {
   dim = "\27[2m",
 }
 
+-- Unknown colour names degrade to plain text instead of raising, so a typo
+-- can never kill a run mid-install. Checking the key first also keeps that
+-- fallback reachable when colour is off, which is how the tests see it.
 local function paint(color, s)
-  if not COLOR then return s end
-  return C[color] .. s .. C.reset
+  local code = C[color]
+  if not code or not COLOR then return s end
+  return code .. s .. C.reset
 end
 
 -- Public so progress rows outside this module share the same colour policy:
 -- TERM/NO_COLOR aware, plain text when colour is off.
 log.paint = paint
 
+-- sstyle turbine points
+-- Yes I know you can not see them in a tty
+-- that's on purpose
+local QUOTE_BULLET = " 󱪈 - " -- for quotes
+local TIMING_BULLET = " 󱪉 - " -- for timings
+
+-- A random quote on its own line: glyph bullet, text in literal quotes so it
+-- reads as a spoken line instead of a system message. nil text prints nothing,
+-- so an empty quote list can never print a bare bullet.
+function log.quote(text)
+  if quiet or not text then return end
+  settle()
+  print(QUOTE_BULLET .. '"' .. text .. '"')
+end
+
+-- Phase-timing receipt (zeta.lua): same bullet shape, timing glyph, no quotes.
+-- Keeps the "timings: " word because the e2e suite matches on it.
+function log.timings(report)
+  if quiet or not report then return end
+  settle()
+  print(TIMING_BULLET .. "timings: " .. report)
+end
+
 function log.step(msg)
   if quiet or not narration then return end
-  print(paint("cyan", "==> " .. msg))
+  print(paint("blue", "==> " .. msg))
 end
 
 function log.ok(msg)
@@ -126,7 +154,11 @@ function log.abort(msg)
   if quiet then return end
   settle()
   local q = quotes.is_enabled() and quotes.pick(quotes.userno) or nil
-  print(" -   " .. (q or (msg or "aborted by user")))
+  if q then
+    print(QUOTE_BULLET .. '"' .. q .. '"')
+  else
+    print(" -   " .. (msg or "aborted by user"))
+  end
 end
 
 function log.info(msg)

@@ -57,7 +57,7 @@ local show_quotes = not parsed.flags.no_quote and cfg.quotes ~= false
 -- Let runtime quotes (slow downloads) honor --no-quote and the config too.
 quotes.set_enabled(show_quotes)
 if show_quotes then
-  log.banner(quotes.pick(quotes.for_command(parsed.command, parsed.flags.isolate)))
+  log.quote(quotes.pick(quotes.for_command(parsed.command, parsed.flags.isolate)))
 else
   log.banner("Initializing ZETA...")
 end
@@ -83,10 +83,10 @@ end)
 -- One-line phase-timing receipt for the install pipeline (lib/profile.lua).
 -- Only -Provide and -Transcend report; a failed run and commands that never
 -- mark phases print nothing (profile.report() returns nil when unmarked).
-local TIMED_COMMANDS = { provide = true, transcend = true }
+local TIMED_COMMANDS = { provide = true, transcend = true, solve = true, reprovide = true, delete = true, localprovide = true }
 if ok and (code == nil or code == 0) and TIMED_COMMANDS[parsed.command] then
   local report = profile.report()
-  if report then log.info("timings: " .. report) end
+  if report then log.timings(report) end
 end
 
 -- Kill orphaned background processes (spinner, download scripts) on exit.

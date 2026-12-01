@@ -101,5 +101,13 @@ case "$cmd" in
         ;;
 esac
 
-exec lua "$(dirname "$0")/../lib/zeta/zeta.lua" "$@"
+# LuaJIT when it is installed, plain Lua otherwise, ZETA_LUA to force one.
 # this executes the actual zeta frontend
+entry="$(dirname "$0")/../lib/zeta/zeta.lua"
+if [ -n "$ZETA_LUA" ]; then
+    exec "$ZETA_LUA" "$entry" "$@"
+elif command -v luajit >/dev/null 2>&1; then
+    exec luajit "$entry" "$@"
+else
+    exec lua "$entry" "$@"
+fi

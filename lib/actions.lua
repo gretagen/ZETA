@@ -180,7 +180,7 @@ local function finish(done_line)
 	log.step("Complete.")
 	if quotes.is_enabled() then
 		local q = quotes.pick(quotes.success)
-		if q then print(q) end
+		if q then log.quote(q) end
 	end
 	print(done_line)
 end
