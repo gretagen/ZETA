@@ -174,10 +174,14 @@ local function confirm(msg, pass, suffix, default_no)
   return line == "y" or line == "yes"
 end
 
--- Closing lines of a completed run: the completion banner, a random success
--- quote (unless quotes are disabled), and what was done in parentheses.
+-- Closing lines of a completed run: the completion banner, the phase-timing
+-- receipt, a random success quote (unless quotes are disabled), and what was
+-- done in parentheses. finish() runs only on the success path, so a failed or
+-- aborted run prints none of this.
 local function finish(done_line)
 	log.step("Complete.")
+	local report = profile.report()
+	if report then log.timings(report) end
 	if quotes.is_enabled() then
 		local q = quotes.pick(quotes.success)
 		if q then log.quote(q) end

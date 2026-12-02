@@ -187,6 +187,8 @@ local quotes = {
     "Tell Serena I got this!",
     "Accept the EULA",
     "hi - v1sta",
+    "Go and grab a coffee",
+    "I'll take care of this",
     },
 
   localize = {
@@ -306,6 +308,7 @@ local quotes = {
     "HOLD IT RIGHT THERE! :",
     "STOP RIGHT THERE! :",
     "Another mr. robot clone...",
+    "I can't climb! I have fear of heights!",
   },
 
   error = {
@@ -339,6 +342,7 @@ local quotes = {
   	"NOT AGAIN!",
   	"You tried turning it on and off?",
   	"Task failed successfully.",
+  	"NO NO NO NOOOOOOOOOOOO NO NO",
   	"Well I tried",
   	"Errors were made. Mistakes happened.",
   	"Don't blame yourself",
@@ -383,6 +387,11 @@ local quotes = {
   	"Bailing out, you're on your own now. Good luck.",
     "yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep yep code rot yep yep yep yep yep yep yep yep may god save us all yep yep yep yep yep yep yep yep",
     "POV: When your barber says sorry",
+    "man",
+    "OH COME ON!",
+    "WHAT?",
+    "WHAT",	
+    "I DON'T UNDERSTAND",
    },
 
   warn = {
@@ -470,6 +479,7 @@ local quotes = {
   success = {
   	"Transaction completed!",
   	"Is that all?",
+  	"YESSSSSSSSSSSSSSSSS!!!!!! YES YES YESSSS!!!", 
   	"Welp, my work's done here.",
   	"Looks like my work here is done",
   	"I'm done.",
