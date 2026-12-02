@@ -80,15 +80,6 @@ local ok, code = pcall(function()
   return dispatch[parsed.command](parsed.args, parsed.flags)
 end)
 
--- One-line phase-timing receipt for the install pipeline (lib/profile.lua).
--- Only -Provide and -Transcend report; a failed run and commands that never
--- mark phases print nothing (profile.report() returns nil when unmarked).
-local TIMED_COMMANDS = { provide = true, transcend = true, solve = true, reprovide = true, delete = true, localprovide = true }
-if ok and (code == nil or code == 0) and TIMED_COMMANDS[parsed.command] then
-  local report = profile.report()
-  if report then log.timings(report) end
-end
-
 -- Kill orphaned background processes (spinner, download scripts) on exit.
 path.run_cleanup()
 
