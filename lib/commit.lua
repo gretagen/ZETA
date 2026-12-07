@@ -689,7 +689,7 @@ find "$R/usr/etc" -type f 2>/dev/null | while IFS= read -r f; do
   ln -s "${ups}usr/etc/$rel" "$dest" || exit 1
 done]]
     if path.run(mirror) then
-      log.ok("usr/etc configs linked into /etc (absent files only)")
+      log.ok("usr/etc configs linked into /etc")
     else
       log.warn("usr/etc mirroring failed (non-fatal, /etc configs may be absent)")
     end
