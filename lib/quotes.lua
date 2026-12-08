@@ -80,7 +80,10 @@ local quotes = {
     "I-it's not like I missed having this package around or anything!",
     "Why are you throwing away what we built together? Are you talking to another package manager behind my back?!",    
     "noooo don't turn me into a ZETA quote - Silk",
+    "You don't have to test with the garbage. It's garbage.",
+    "Oh well. We have warehouses FULL of the things. Absolutely worthless. I'm happy to get rid of them.",
   },
+
   forget = {
     "Scrubbing logs. History never happened.",
     "Looks like it's sweeping time!",
@@ -135,6 +138,8 @@ local quotes = {
   },
   
   default = {
+    "So. How are you holding up? BECAUSE I'M A POTATO.",
+    "I certainly hope you know what you're doing.",
     "It's Haliade not Zerene!",
     "Zenith Energy Turbine Archiver, standing by.",
     "Thank you for using ZETA and HaliadeSYS!",
@@ -189,6 +194,10 @@ local quotes = {
     "hi - v1sta",
     "Go and grab a coffee",
     "I'll take care of this",
+    "Do you know who ate all the donuts?",
+    "Ah, it's good to see you.",
+    "It's highly probable that our luck will change, don't you agree?",
+   
     },
 
   localize = {
@@ -213,6 +222,7 @@ local quotes = {
     "You're so helpless without me guiding your search queries...",
     "No matter where your packages are, dependencies are always connected.",
     "The boundary between local and remote is an illusion.",
+    "The truth... you can never know... the truth...",
   },
 
   help = {
@@ -276,6 +286,7 @@ local quotes = {
     "Sandboxing your package so the filthy outside world can't touch what's mine.",
     "Isolating package in a sandbox environment. Total containment achieved.",
     "Mom.. will it work?..",
+    "I hope those containment parameters are still nominal.",
     
     
   },
@@ -309,12 +320,19 @@ local quotes = {
     "STOP RIGHT THERE! :",
     "Another mr. robot clone...",
     "I can't climb! I have fear of heights!",
+    "Don't worry, I am a doctor.",
+    "This should help.",
+    "You broke it, didn't you.",
+    
   },
 
   error = {
+    "It's happening sooner than I expected."
     "May god have mercy on you.",
+    "Oh, you are kidding me.",	
     "CONTAINMENT BREACH! WARNING! CONTAINMENT BREACH!",
     "+ENRAGED",
+    "Warning : Hazardous Chemicals detected",
   	"Oh hell naw",
   	"WE DO NOT BREAK USERSPACE!",
   	"Big V isn't happy about this.",
@@ -392,6 +410,15 @@ local quotes = {
     "WHAT?",
     "WHAT",	
     "I DON'T UNDERSTAND",
+    "Have you ever seen anything like this?",
+    "Oh my God, we're doomed!",
+    "We've got hostiles!",
+    "It wasn't meant to do this in the first place!",
+    "What the hell is going on with our equipment?",
+    "Who is responsible for this mess?",
+    "It can't get any worse than this.",
+    "You have no idea what is going on, do you?",
+    "Well, don't just stand there. Do something!",
    },
 
   warn = {
@@ -427,6 +454,7 @@ local quotes = {
     "Not an error, but beware :",
     "Not critical : but beware :",
     "Watch out! :",
+    "Look out! :",
     "Careful, :",
     "Incoming transmission :",
     "You must be aware of the fact that :",
@@ -446,6 +474,8 @@ local quotes = {
     "Pure exasperation because :",
     "Gretagen is going to mute you because : ",
     "Can you explain to me what this is? : ",
+    "Warning :",
+    "Beware :",
  },
 
   okay = {
@@ -458,6 +488,7 @@ local quotes = {
   	"Sweet!",
   	"Yes!",
   	"Cool!",
+  	"Brilliant!",
   	"Done!",
   	"Hell yea!",
   	"Success!",
@@ -473,7 +504,7 @@ local quotes = {
   	"Lgtm!",
   	":)",
   	"Astonishing!",
-  	"Unbelivable!",
+  	"Unbelievable!",
    },
 
   success = {
@@ -517,6 +548,11 @@ local quotes = {
     "Finally u did something...",
     "Energy.",
     "Now don't fall off the nacelle.",
+    "Catch me later I'll buy you a beer!",
+    "*yawn*",
+    "Don't make lemonade!",
+    "Goodbye.",
+    "Buh bye!"
   },
 
   userno = {
