@@ -12,11 +12,13 @@ local deps = {}
 local log = require("log")
 local vercmp = require("vercmp")
 
--- resolve(target, ctx) -> ordered list of { name, manifest } or throws.
--- ctx must provide:
+-- resolve_many(targets, ctx) -> ordered list of { name, manifest } or throws.
+-- Walks every root in `targets` with ONE shared memo set, so a dependency
+-- two roots share is fetched and ordered once, and every root lands in the
+-- list only after everything it needs. ctx must provide:
 --   fetch_manifest(name)   -> manifest table | nil, err
 --   installed_version(name)-> version string | nil
-function deps.resolve(target, ctx)
+function deps.resolve_many(targets, ctx)
   local order = {}
   local cache = {}
   local in_progress = {}
@@ -70,8 +72,15 @@ function deps.resolve(target, ctx)
     order[#order + 1] = { name = name, manifest = m }
   end
 
-  walk(target, {})
+  for _, target in ipairs(targets) do
+    walk(target, {})
+  end
   return order
+end
+
+-- resolve(target, ctx) -- single-root convenience wrapper.
+function deps.resolve(target, ctx)
+  return deps.resolve_many({ target }, ctx)
 end
 
 return deps

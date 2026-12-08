@@ -13,6 +13,22 @@ local config = require("config")
 local log = require("log")
 local spinner = require("spinner")
 
+-- System directories that must never be deleted. This is a safety net: even
+-- if a package's file list contains these paths (due to legacy record-keeping),
+-- removal refuses to unlink or rmdir them.
+-- DO NOT DELETE THE PROTECTED DIRECTORIES UNLESS YOU WANT TO DESTROY YO SHI
+-- One list, shared with actions.delete_files.
+commit.PROTECTED_DIRS = {}
+for _, d in ipairs({
+  "/", "/bin", "/sbin", "/boot",
+  "/usr", "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/lib64", "/usr/share",
+  "/etc", "/var", "/tmp", "/opt",
+  "/dev", "/proc", "/sys", "/run",
+  "/home", "/root", "/subspace", "/systems",
+}) do
+  commit.PROTECTED_DIRS[d] = true
+end
+
 -- ANSI color support for the progress line.
 local function wants_color()
   local t = os.getenv("TERM")
@@ -543,6 +559,53 @@ function commit.apply(staging, opts)
   end
 
   return owned
+end
+
+-- drop_stale(rels, root, owner_index) -> number of paths removed
+--
+-- Unlink paths a package used to own and its new payload no longer ships
+-- (a command removed upstream, a renamed helper). builder.commit_all calls
+-- this AFTER every package is recorded, so `owner_index` (a
+-- db.file_owner_index() built at that moment) reflects the NEW ownership:
+-- a path another construct still claims is kept, exactly like -Delete.
+-- Unsafe paths and protected directories are refused, emptied parents are
+-- pruned, never a protected one. Best effort: a path that is already gone
+-- is simply not counted.
+function commit.drop_stale(rels, root, owner_index)
+  local removed = 0
+  local dirs, seen = {}, {}
+  for _, rel in ipairs(rels) do
+    if rel == "" or rel == "." or rel:match("^/") or rel:match("^%.%.")
+       or rel:match("%.%.%/") then
+      log.detail(("skipping unsafe path %q"):format(rel))
+    else
+      local p = path.join(root, rel)
+      local owners = owner_index and owner_index[rel]
+      if commit.PROTECTED_DIRS[p] then
+        log.detail(("skipping protected directory %s"):format(rel))
+      elseif owners and next(owners) ~= nil then
+        local names = {}
+        for n in pairs(owners) do names[#names + 1] = n end
+        table.sort(names)
+        log.detail(("keeping %s (still owned by %s)"):format(
+          rel, table.concat(names, ", ")))
+      elseif os.remove(p) then
+        removed = removed + 1
+        log.detail(("removed %s"):format(rel))
+        local d = path.dirname(p)
+        while d ~= "/" and d ~= "." and not seen[d] do
+          seen[d] = true
+          if not commit.PROTECTED_DIRS[d] then dirs[#dirs + 1] = d end
+          d = path.dirname(d)
+        end
+      end
+    end
+  end
+  table.sort(dirs, function(a, b) return #a > #b end)
+  for _, d in ipairs(dirs) do
+    os.remove(d) -- rmdir; silently fails when non-empty
+  end
+  return removed
 end
 
 -- run_system_ops(opts) -- opts: { root, isolated, schemas }

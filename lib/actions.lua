@@ -17,6 +17,7 @@ local db = require("db")
 local repo = require("repo")
 local deps = require("deps")
 local builder = require("builder")
+local commit = require("commit")
 local manifest = require("manifest")
 local vercmp = require("vercmp")
 local hooks = require("hooks")
@@ -1189,18 +1190,9 @@ end
 -- System directories that must never be deleted. This is a safety net: even
 -- if a package's file list contains these paths (due to legacy record-keeping),
 -- delete_files will refuse to unlink or rmdir them.
+-- One list, shared with commit.drop_stale.
 -- DO NOT DELETE THE PROTECTED DIRECTORIES UNLESS YOU WANT TO DESTROY YO SHI
-
-local PROTECTED_DIRS = {}
-for _, d in ipairs({
-  "/", "/bin", "/sbin", "/boot",
-  "/usr", "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/lib64", "/usr/share",
-  "/etc", "/var", "/tmp", "/opt",
-  "/dev", "/proc", "/sys", "/run",
-  "/home", "/root", "/subspace", "/systems",
-}) do
-  PROTECTED_DIRS[d] = true
-end
+local PROTECTED_DIRS = commit.PROTECTED_DIRS
 
 -- ANSI colors for the deletion progress line (mirrors commit.lua).
 local function wants_color()
@@ -1705,18 +1697,93 @@ function actions.transcend(flags)
 		return 0
 	end
 
-	print("")
+	-- The version sweep only says which installed constructs are behind.
+	-- Their new manifests may also demand dependencies this system has never
+	-- seen, so resolve the whole closure now: fresh deps are provided with
+	-- the upgrades, and a dep installed but too old for the new constraint
+	-- is pulled into the upgrade set instead of failing halfway through.
+	local upgrade_set = {}
+	for _, u in ipairs(upgrades) do upgrade_set[u.name] = u end
+
+	-- Stale-index pre-pass: the index can claim a dep is current when its
+	-- manifest was rebuilt with a newer version. An installed dep that fails
+	-- its new constraint gets a manifest fetch, and a newer remote version
+	-- turns it into one more upgrade. Otherwise deps.resolve keeps its usual
+	-- loud refusal (use -ReProvide).
 	for _, u in ipairs(upgrades) do
-		print(("  will transcend %s %s -> %s"):format(u.name, u.from, u.to))
+		for _, dep in ipairs(u.manifest.deps or {}) do
+			local cur = installed_info[dep.name]
+			if cur and not upgrade_set[dep.name] and not vercmp.satisfies(cur.version, dep) then
+				local m = manifest_cache[dep.name] or repo.fetch_manifest(dep.name)
+				if m then
+					manifest_cache[dep.name] = m
+					if vercmp.compare(cur.version, m.version) < 0 then
+						local entry = {
+							name = dep.name,
+							from = cur.version,
+							to = m.version,
+							manifest = m,
+						}
+						upgrades[#upgrades + 1] = entry
+						upgrade_set[dep.name] = entry
+					end
+				end
+			end
+		end
+	end
+
+	-- Walk the closure of every upgrade. Upgrade targets report no installed
+	-- version (this run replaces them), so they are walked like any other
+	-- node; installed deps that still satisfy their constraint are skipped,
+	-- exactly as -Provide skips them.
+	local upgrade_names = {}
+	for _, u in ipairs(upgrades) do upgrade_names[#upgrade_names + 1] = u.name end
+
+	local rok, resolved = pcall(deps.resolve_many, upgrade_names, {
+		fetch_manifest = function(n)
+			if manifest_cache[n] then return manifest_cache[n] end
+			local m = repo.fetch_manifest(n)
+			if m then manifest_cache[n] = m end
+			return m
+		end,
+		installed_version = function(n)
+			if upgrade_set[n] then return nil end
+			local m = db.get(n)
+			return m and m.version or nil
+		end,
+	})
+	if not rok then
+		log.error(tostring(resolved))
+		return 1
+	end
+
+	-- Topological: dependencies before dependents. An entry that is still
+	-- installed is an upgrade (its installed_version reported nil above);
+	-- anything else is a dependency this system has never seen.
+	local plan = resolved
+	local fresh = 0
+	for _, item in ipairs(plan) do
+		if not upgrade_set[item.name] then fresh = fresh + 1 end
+	end
+
+	print("")
+	for _, item in ipairs(plan) do
+		local u = upgrade_set[item.name]
+		if u then
+			print(("  will transcend %s %s -> %s"):format(u.name, u.from, u.to))
+		else
+			print(("  will provide %s-%s (new dependency)"):format(
+				item.name, item.manifest.version))
+		end
 	end
 	print("")
 
     -- ZETA provide a description to chronos using this
-	local desc = ("pre-transcending of %d construct(s)"):format(#upgrades)
+	local desc = ("pre-transcending of %d construct(s)"):format(#plan)
 
 	-- Same rule as -Provide: the prompt's think time belongs to no phase.
 	profile.close()
-	if not confirm(("Transcend %d construct(s)?"):format(#upgrades), flags.pass) then
+	if not confirm(("Transcend %d construct(s)?"):format(#plan), flags.pass) then
 		log.abort("aborted by user")
 		return 0
 	end
@@ -1736,21 +1803,21 @@ function actions.transcend(flags)
 	-- Phase 2: Pre-fetch all payloads in parallel.
 	local pre_fetched = {}
 	local fetch_items = {}
-	for _, u in ipairs(upgrades) do
-		local info, err = builder.fetch_payload(u.manifest, { force = true, source = "remote" })
+	for _, item in ipairs(plan) do
+		local info, err = builder.fetch_payload(item.manifest, { force = true, source = "remote" })
 		if info then
 			if info.cached then
-				pre_fetched[u.name] = info.cached
+				pre_fetched[item.name] = info.cached
 			elseif info.url then
 				fetch_items[#fetch_items + 1] = {
 					url = info.url,
 					dest = info.dest,
-					label = u.manifest.name .. "-" .. u.manifest.version,
-					_name = u.name,
+					label = item.manifest.name .. "-" .. item.manifest.version,
+					_name = item.name,
 				}
 			end
 		elseif err then
-			log.warn(("could not resolve payload for %s: %s"):format(u.name, tostring(err)))
+			log.warn(("could not resolve payload for %s: %s"):format(item.name, tostring(err)))
 		end
 	end
 
@@ -1771,10 +1838,10 @@ function actions.transcend(flags)
 	-- a corrupt archive aborts here, with nothing extracted or committed.
 	profile.mark("verify")
 	local verify_items = {}
-	for _, u in ipairs(upgrades) do
+	for _, item in ipairs(plan) do
 		verify_items[#verify_items + 1] = {
-			manifest = u.manifest,
-			payload = pre_fetched[u.name],
+			manifest = item.manifest,
+			payload = pre_fetched[item.name],
 		}
 	end
 	local vok, verr = pcall(builder.verify_all, verify_items)
@@ -1797,16 +1864,16 @@ function actions.transcend(flags)
 	-- Same shape as the install flow: the upgrades stage behind one row that
 	-- rewrites in place, then the last one extracts with its member listing.
 	local staged = {}
-	local total = #upgrades
+	local total = #plan
 	local n_up = total - 1
 
 	if n_up > 0 then
 		local draw, finish = begin_extract_row("upgrades", n_up)
 		for i = 1, n_up do
-			local u = upgrades[i]
-			local payload = pre_fetched[u.name]
-			draw(i, payload and path.basename(payload) or (u.name .. "-" .. u.to))
-			local sok, staged_item = pcall(builder.stage_one, u.manifest, {
+			local item = plan[i]
+			local payload = pre_fetched[item.name]
+			draw(i, payload and path.basename(payload) or (item.name .. "-" .. item.manifest.version))
+			local sok, staged_item = pcall(builder.stage_one, item.manifest, {
 				payload = payload,
 				verified = true,
 			})
@@ -1816,16 +1883,16 @@ function actions.transcend(flags)
 				log.error(tostring(staged_item))
 				return 1
 			end
-			staged[u.name] = staged_item
+			staged[item.name] = staged_item
 		end
 		finish(true)
 	end
 
 	if total > 0 then
-		local last = upgrades[total]
+		local last = plan[total]
 		local payload = pre_fetched[last.name]
 		log.step(("Extracting %s... - [ 1/1 ]"):format(
-			payload and path.basename(payload) or (last.name .. "-" .. last.to)))
+			payload and path.basename(payload) or (last.name .. "-" .. last.manifest.version)))
 		local sok, staged_item = pcall(builder.stage_one, last.manifest, {
 			payload = payload,
 			verified = true,
@@ -1842,12 +1909,15 @@ function actions.transcend(flags)
 	-- a time; the next one starts as soon as a slot frees.
 	profile.mark("commit")
 	local commit_items = {}
-	for _, u in ipairs(upgrades) do
+	for _, item in ipairs(plan) do
 		commit_items[#commit_items + 1] = {
-			manifest = u.manifest,
-			staged = staged[u.name],
+			manifest = item.manifest,
+			staged = staged[item.name],
 			source = "remote",
-			kind = db.kind(u.name) or "package",
+			-- An upgrade keeps the registry it already lives in; a dependency
+			-- this run introduces has no entry yet and lands in the
+			-- dependency registry, like any auto-installed dep.
+			kind = db.kind(item.name) or "dependency",
 		}
 	end
 	local cok, cerr = builder.commit_all(commit_items, {
@@ -1859,12 +1929,18 @@ function actions.transcend(flags)
 		log.error(tostring(cerr))
 		return 1
 	end
-	-- Library resolution check for every upgraded package that shipped
-	-- binaries. Non-fatal.
-	for _, u in ipairs(upgrades) do
-		check_libraries(db.files(u.name), config.get().root)
+
+	-- Library resolution check for every construct that landed (upgrades and
+	-- freshly provided dependencies alike) and shipped binaries. Non-fatal.
+	for _, item in ipairs(plan) do
+		check_libraries(db.files(item.name), config.get().root)
 	end
-	finish(("(transcended %d construct(s))"):format(#upgrades))
+	if fresh > 0 then
+		finish(("(transcended %d construct(s), provided %d new dependenc%s)"):format(
+			#upgrades, fresh, fresh == 1 and "y" or "ies"))
+	else
+		finish(("(transcended %d construct(s))"):format(#upgrades))
+	end
 	return 0
 end
 

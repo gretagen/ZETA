@@ -625,6 +625,24 @@ function builder.commit_all(items, opts)
     .. tostring(os.time()) .. "-" .. tostring(math.random(1000, 9999)))
   path.mkdir_p(dir)
 
+  -- File lists and dependency lists this transaction replaces: read them
+  -- before the first record, because db.record overwrites both with the new
+  -- payload's entries. A fresh install reads an empty list (a couple of
+  -- open()s each), and what the new payload no longer ships, or no longer
+  -- requires, is dropped at the end, once every package is recorded (see
+  -- the sweeps below). Isolated stores are skipped: they are wiped whole
+  -- before staging and never wire dependents.
+  local old_files, old_deps = {}, {}
+  for _, it in ipairs(items) do
+    if it.record ~= false and it.isolate_root == nil then
+      local n = it.manifest.name
+      old_files[n] = db.files(n)
+      local m = db.get(n)
+      old_deps[n] = (m and m.deps) or {}
+    end
+  end
+  local new_files = {}
+
   -- The counter's denominator is known before the first file moves.
   -- Timed as its own sub-phase: this serial tree-walk is what the pool later
   -- repeats per worker, so the receipt should show it separately.
@@ -690,6 +708,7 @@ function builder.commit_all(items, opts)
       return
     end
     completed[#completed + 1] = it
+    new_files[it.manifest.name] = rels
     -- The target (announce = false) is named by the closing block instead.
     if it.announce ~= false then
       around(function()
@@ -821,6 +840,55 @@ function builder.commit_all(items, opts)
   -- system-wide operations exactly once.
   if #completed > 0 then
     builder.commit_wire(completed)
+
+    -- Paths the new payloads superseded: in the old file list, absent from
+    -- the new one (a command removed upstream, a renamed helper). The owner
+    -- index is built now, after every record, so a path another construct
+    -- still claims survives; the rest is unlinked before the system ops,
+    -- which must see the final state (ldconfig after the library is gone).
+    local stale = {}
+    for _, it in ipairs(completed) do
+      local n = it.manifest.name
+      local old = old_files[n]
+      if old and #old > 0 then
+        local new = {}
+        for _, rel in ipairs(new_files[n] or {}) do new[rel] = true end
+        local root_key = it.isolate_root or cfg.root
+        local list = stale[root_key]
+        if not list then list = {}; stale[root_key] = list end
+        for _, rel in ipairs(old) do
+          if not new[rel] then list[#list + 1] = rel end
+        end
+      end
+    end
+    local dropped, owner_index = 0, nil
+    for root_key, list in pairs(stale) do
+      if #list > 0 then
+        owner_index = owner_index or db.file_owner_index()
+        dropped = dropped + commit.drop_stale(list, root_key, owner_index)
+      end
+    end
+    if dropped > 0 then
+      log.info(("- removed %d obsolete file(s)"):format(dropped))
+    end
+
+    -- Same idea for dependency back-references: a new manifest that dropped
+    -- a dependency already rewrote its own deps list, so the dropped dep's
+    -- `dependents` entry is a lie that would make -Delete treat it as still
+    -- required. The dep itself stays installed: only -Delete removes it.
+    for _, it in ipairs(completed) do
+      local n = it.manifest.name
+      local old = old_deps[n]
+      if old and #old > 0 then
+        local new = {}
+        for _, d in ipairs(it.manifest.deps or {}) do new[d.name] = true end
+        for _, d in ipairs(old) do
+          local dn = type(d) == "table" and d.name or d
+          if dn and not new[dn] then db.delete_dependent(dn, n) end
+        end
+      end
+    end
+
     local root, isolated = cfg.root, false
     for _, it in ipairs(completed) do
       if it.isolate_root then
