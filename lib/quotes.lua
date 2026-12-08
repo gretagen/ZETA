@@ -327,7 +327,7 @@ local quotes = {
   },
 
   error = {
-    "It's happening sooner than I expected."
+    "It's happening sooner than I expected.",
     "May god have mercy on you.",
     "Oh, you are kidding me.",	
     "CONTAINMENT BREACH! WARNING! CONTAINMENT BREACH!",
