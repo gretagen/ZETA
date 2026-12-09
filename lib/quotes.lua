@@ -140,6 +140,7 @@ local quotes = {
   default = {
     "So. How are you holding up? BECAUSE I'M A POTATO.",
     "I certainly hope you know what you're doing.",
+    "I hope this letter finds you with the best of health, as for myself I'm going well.",
     "It's Haliade not Zerene!",
     "Zenith Energy Turbine Archiver, standing by.",
     "Thank you for using ZETA and HaliadeSYS!",
@@ -422,6 +423,7 @@ local quotes = {
    },
 
   warn = {
+    "P.S :",
     "To notify :",
     "To read :",
     "Be advised :",
