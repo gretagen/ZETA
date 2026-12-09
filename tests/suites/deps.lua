@@ -128,4 +128,63 @@ suite:test("re-resolving a diamond fetches each package once", function()
   lib.assert_eq(calls, { "a", "b", "d", "c" })
 end)
 
+-- resolve_many: several roots sharing one memo set. This is what -Transcend
+-- uses to plan its upgrades together with the dependencies their new
+-- manifests add.
+
+local function resolve_many(targets, c)
+  local ok, order = pcall(deps.resolve_many, targets, c)
+  lib.assert_true(ok, "deps.resolve_many raised: " .. tostring(order))
+  local names = {}
+  for _, item in ipairs(order) do names[#names + 1] = item.name end
+  return names
+end
+
+suite:test("resolve_many orders roots and shares their dependencies", function()
+  lib.assert_eq(
+    resolve_many({ "a", "b" }, ctx({
+      a = manifest("a", { { name = "c" } }),
+      b = manifest("b", { { name = "c" } }),
+      c = manifest("c"),
+    })),
+    { "c", "a", "b" })
+end)
+
+suite:test("resolve_many keeps dependency order regardless of root order", function()
+  local tree = {
+    a = manifest("a"),
+    b = manifest("b", { { name = "a" } }),
+  }
+  lib.assert_eq(resolve_many({ "a", "b" }, ctx(tree)), { "a", "b" })
+  lib.assert_eq(resolve_many({ "b", "a" }, ctx(tree)), { "a", "b" })
+end)
+
+suite:test("an upgrade target is walked while a satisfied dep is skipped", function()
+  -- The -Transcend contract: packages this run replaces report no installed
+  -- version, so they are planned like any other node, while deps that still
+  -- satisfy their constraint are skipped as usual.
+  local tree = {
+    a = manifest("a", { { name = "b" } }),
+    b = manifest("b", { { name = "c" } }),
+    c = manifest("c"),
+  }
+  local c = {
+    fetch_manifest = function(n) return tree[n] end,
+    installed_version = function(n)
+      if n == "a" or n == "b" then return nil end -- replaced by this run
+      return "1.0"                                -- installed and fine
+    end,
+  }
+  lib.assert_eq(resolve_many({ "a" }, c), { "b", "a" })
+end)
+
+suite:test("resolve_many still reports a cycle across roots", function()
+  local ok, err = pcall(deps.resolve_many, { "a", "b" }, ctx({
+    a = manifest("a", { { name = "b" } }),
+    b = manifest("b", { { name = "a" } }),
+  }))
+  lib.assert_false(ok)
+  lib.assert_contains(err, "cycle")
+end)
+
 return suite

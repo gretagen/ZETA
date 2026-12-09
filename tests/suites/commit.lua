@@ -312,4 +312,59 @@ suite:test("a symlink swap never exposes a missing path", function()
   lib.assert_eq(path.readlink(dest), "libb.so")
 end)
 
+-- Obsolete entries: what an upgrade leaves behind when the new payload no
+-- longer ships a path (a command dropped upstream, a renamed helper).
+
+suite:test("drop_stale removes superseded paths and keeps siblings", function()
+  local root = fresh()
+  os.execute("mkdir -p " .. path.quote(path.join(root, "usr/bin")))
+  lib.write(path.join(root, "usr/bin/keep"), "v2")
+  lib.write(path.join(root, "usr/bin/oldcmd"), "v1")
+
+  local removed = commit.drop_stale({ "usr/bin/oldcmd" }, root, {})
+  lib.assert_eq(removed, 1)
+  lib.assert_false(lib.exists(path.join(root, "usr/bin/oldcmd")))
+  lib.assert_true(lib.exists(path.join(root, "usr/bin/keep")),
+    "a sibling file must survive the parent prune")
+end)
+
+suite:test("drop_stale keeps a path another construct still owns", function()
+  local root = fresh()
+  os.execute("mkdir -p " .. path.quote(path.join(root, "usr/lib")))
+  lib.write(path.join(root, "usr/lib/shared.so"), "ELF")
+  local owner_index = { ["usr/lib/shared.so"] = { other = true } }
+
+  local removed = commit.drop_stale({ "usr/lib/shared.so" }, root, owner_index)
+  lib.assert_eq(removed, 0)
+  lib.assert_true(lib.exists(path.join(root, "usr/lib/shared.so")))
+end)
+
+suite:test("drop_stale refuses unsafe paths and protected directories", function()
+  -- The protected check works on the absolute path, so it only ever fires
+  -- when installing into the real root: pass "/" here. os.remove is stubbed
+  -- so a refusal shows up as "never reached the unlink", not as a missing
+  -- file on this machine.
+  local attempts = {}
+  local orig = os.remove
+  os.remove = function(p)
+    attempts[#attempts + 1] = p
+    return false
+  end
+  local ok, res = pcall(commit.drop_stale, {
+    "/etc/passwd",      -- absolute
+    "../../etc/passwd", -- climbs out of the root
+    "usr/bin",          -- protected directory
+    "etc",              -- protected directory
+  }, "/", {})
+  os.remove = orig
+  lib.assert_true(ok, tostring(res))
+  lib.assert_eq(res, 0)
+  lib.assert_eq(attempts, {}, "a refused path reached os.remove")
+end)
+
+suite:test("drop_stale does not count a path that is already gone", function()
+  local root = fresh()
+  lib.assert_eq(commit.drop_stale({ "usr/bin/ghost" }, root, {}), 0)
+end)
+
 return suite

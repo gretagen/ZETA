@@ -118,6 +118,32 @@ local upg2_tar, upg2_sha = make_payload("upgradable-v2", { ["usr/bin/upgradable"
 -- shared1 and shared2: both install the same file (usr/lib/shared.so)
 local shared_tar, shared_sha = make_payload("shared", { ["usr/lib/shared.so"] = "ELF shared lib\n" })
 
+-- shrinking: v1 ships a second command and a shared library that v2 drops,
+-- so an upgrade has real obsolete files to remove.
+local shr1_tar, shr1_sha = make_payload("shrinking-v1", {
+  ["usr/bin/shrinking"] = "#!/bin/sh\necho shrink v1\n",
+  ["usr/bin/oldcmd"] = "#!/bin/sh\necho only in v1\n",
+  ["usr/lib/shared.so"] = "ELF shared lib\n",
+})
+local shr2_tar, shr2_sha = make_payload("shrinking-v2", {
+  ["usr/bin/shrinking"] = "#!/bin/sh\necho shrink v2\n",
+})
+
+-- Manifest forms the tests rewrite the shared repository with. Every test
+-- resets what it touches first: all tests run against this one repo.
+local upg_v1 = "return { name='upgradable', version='1.0', summary='upgrade test', url='"
+  .. file_url(upg1_tar) .. "', sha256='" .. upg1_sha .. "', deps={}, archive={strip=1} }\n"
+local upg_v2_app = "return { name='upgradable', version='2.0', summary='upgrade test v2', url='"
+  .. file_url(upg2_tar) .. "', sha256='" .. upg2_sha .. "', deps={'app'}, archive={strip=1} }\n"
+local shr_v1 = "return { name='shrinking', version='1.0', summary='drops files in v2', url='"
+  .. file_url(shr1_tar) .. "', sha256='" .. shr1_sha .. "', deps={}, archive={strip=1} }\n"
+local shr_v2 = "return { name='shrinking', version='2.0', summary='drops files in v2', url='"
+  .. file_url(shr2_tar) .. "', sha256='" .. shr2_sha .. "', deps={}, archive={strip=1} }\n"
+local app_v1 = "return { name='app', version='1.0', summary='depends on hello', url='"
+  .. file_url(app_tar) .. "', sha256='" .. app_sha .. "', deps={'hello'}, archive={strip=1} }\n"
+local app_v2_nodep = "return { name='app', version='2.0', summary='no dependencies', url='"
+  .. file_url(app_tar) .. "', sha256='" .. app_sha .. "', deps={}, archive={strip=1} }\n"
+
 repo_write("upgradable/package.lua",
   "return { name='upgradable', version='1.0', summary='upgrade test', url='"
     .. file_url(upg1_tar) .. "', sha256='" .. upg1_sha .. "', deps={}, archive={strip=1} }\n")
@@ -130,17 +156,44 @@ repo_write("shared1/package.lua",
 repo_write("shared2/package.lua",
   "return { name='shared2', version='1.0', summary='shared file test 2', url='"
     .. file_url(shared_tar) .. "', sha256='" .. shared_sha .. "', deps={}, archive={strip=1} }\n")
+repo_write("shrinking/package.lua", shr_v1)
 
--- Update index to include new packages
-repo_write("index.lua",
-  "return { {name='hello',version='1.0',summary='demo',origin='constructs'}, {name='libz',version='1.3.1',summary='lib'}, "
-    .. "{name='app',version='1.0',summary='needs hello'}, {name='app2',version='1.0',summary='needs app'}, "
-    .. "{name='app3',version='1.0',summary='needs hello'}, {name='evil',version='1.0'}, {name='badsha',version='1.0'}, "
-    .. "{name='upgradable',version='2.0',summary='upgrade test'}, "
-    .. "{name='shared1',version='1.0',summary='shared file test'}, "
-    .. "{name='shared2',version='1.0',summary='shared file test 2'}, "
-    .. "{name='repacked',version='1.0',summary='in-place repack test'}, "
-    .. "{name='fallback',version='1.0',summary='origin fallback'} }\n")
+-- The fixture index, and write_index() to rewrite it: `over` bumps entries
+-- by name so a test can advertise an upgrade the way a real repository
+-- would, while everything else returns to its default state.
+local INDEX = {
+  { name = "hello", version = "1.0", summary = "demo", origin = "constructs" },
+  { name = "libz", version = "1.3.1", summary = "lib" },
+  { name = "app", version = "1.0", summary = "needs hello" },
+  { name = "app2", version = "1.0", summary = "needs app" },
+  { name = "app3", version = "1.0", summary = "needs hello" },
+  { name = "evil", version = "1.0" },
+  { name = "badsha", version = "1.0" },
+  { name = "upgradable", version = "2.0", summary = "upgrade test" },
+  { name = "shared1", version = "1.0", summary = "shared file test" },
+  { name = "shared2", version = "1.0", summary = "shared file test 2" },
+  { name = "repacked", version = "1.0", summary = "in-place repack test" },
+  { name = "fallback", version = "1.0", summary = "origin fallback" },
+  { name = "shrinking", version = "1.0", summary = "drops files in v2" },
+}
+
+local function write_index(over)
+  local entries = {}
+  for _, e in ipairs(INDEX) do
+    local o = over and over[e.name]
+    if o then
+      local c = {}
+      for k, v in pairs(e) do c[k] = v end
+      for k, v in pairs(o) do c[k] = v end
+      entries[#entries + 1] = c
+    else
+      entries[#entries + 1] = e
+    end
+  end
+  repo_write("index.lua", "return " .. require("ser").encode(entries) .. "\n")
+end
+
+write_index()
 
 -- Runner helpers
 
@@ -679,7 +732,7 @@ suite:test("-Transcend upgrades packages to newer versions", function()
   -- Run transcend
   local code, out = lib.run_zeta({ "-Transcend", "--pass" }, e)
   lib.assert_eq(code, 0, out)
-  lib.assert_contains(out, "will upgrade upgradable 1.0 -> 2.0")
+  lib.assert_contains(out, "will transcend upgradable 1.0 -> 2.0")
   -- Verify updated
   local db2 = query_db(e.ZETA_ROOT)
   lib.assert_eq(db2.get("upgradable").version, "2.0")
@@ -704,6 +757,118 @@ suite:test("-Transcend with no packages installed does nothing", function()
   local code, out = lib.run_zeta({ "-Transcend", "--pass" }, e)
   lib.assert_eq(code, 0, out)
   lib.assert_contains(out, "no constructs provided")
+end)
+
+-- What transcending has to do beyond a version bump: carry the new
+-- manifest's dependencies along, and stop shipping what it dropped.
+
+suite:test("-Transcend provides dependencies the new manifest adds", function()
+  repo_write("upgradable/package.lua", upg_v1)
+  write_index()
+  local e = fresh_env()
+  local code, out = lib.run_zeta({ "-Provide", "upgradable", "--pass" }, e)
+  lib.assert_eq(code, 0, out)
+  local db1 = query_db(e.ZETA_ROOT)
+  lib.assert_eq(db1.get("upgradable").version, "1.0")
+  lib.assert_false(db1.is_installed("app"))
+
+  -- v2 declares a dependency v1 never had, and app itself pulls in hello, so
+  -- the whole new closure has to arrive with the upgrade.
+  repo_write("upgradable/package.lua", upg_v2_app)
+
+  local code2, out2 = lib.run_zeta({ "-Transcend", "--pass" }, e)
+  lib.assert_eq(code2, 0, out2)
+  lib.assert_contains(out2, "will transcend upgradable 1.0 -> 2.0")
+  lib.assert_contains(out2, "will provide app-1.0 (new dependency)")
+  lib.assert_contains(out2, "provided 2 new dependencies")
+
+  local db2 = query_db(e.ZETA_ROOT)
+  lib.assert_eq(db2.get("upgradable").version, "2.0")
+  lib.assert_eq(db2.get("upgradable").deps, { "app" })
+  lib.assert_eq(db2.kind("app"), "dependency")
+  lib.assert_eq(db2.kind("hello"), "dependency")
+  lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/app")))
+  lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
+  -- Wired as dependents, so -Delete still sees who requires what.
+  lib.assert_eq(db2.reverse_dependents("app"), { "upgradable" })
+  lib.assert_eq(db2.reverse_dependents("hello"), { "app" })
+end)
+
+suite:test("-Transcend removes files the new version no longer ships", function()
+  repo_write("shrinking/package.lua", shr_v1)
+  write_index()
+  local e = fresh_env()
+  local code, out = lib.run_zeta({ "-Provide", "shrinking", "shared1", "shared2", "--pass" }, e)
+  lib.assert_eq(code, 0, out)
+  lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/oldcmd")))
+
+  -- v2 drops oldcmd (only shrinking ever owned it) and shared.so (shared1
+  -- and shared2 still claim it).
+  repo_write("shrinking/package.lua", shr_v2)
+  write_index({ shrinking = { version = "2.0" } })
+
+  local code2, out2 = lib.run_zeta({ "-Transcend", "--pass" }, e)
+  lib.assert_eq(code2, 0, out2)
+  lib.assert_contains(out2, "will transcend shrinking 1.0 -> 2.0")
+  lib.assert_contains(out2, "removed 1 obsolete file")
+
+  lib.assert_false(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/oldcmd")),
+    "a command the new version dropped must not survive the upgrade")
+  lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/shrinking")))
+  lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/lib/shared.so")),
+    "a file other constructs still own must survive")
+
+  local db2 = query_db(e.ZETA_ROOT)
+  local files = {}
+  for _, f in ipairs(db2.files("shrinking")) do files[f] = true end
+  lib.assert_false(files["usr/bin/oldcmd"])
+  lib.assert_false(files["usr/lib/shared.so"])
+  lib.assert_true(files["usr/bin/shrinking"])
+end)
+
+suite:test("-ReProvide removes files the new version no longer ships", function()
+  repo_write("shrinking/package.lua", shr_v1)
+  write_index()
+  local e = fresh_env()
+  local code, out = lib.run_zeta({ "-Provide", "shrinking", "--pass" }, e)
+  lib.assert_eq(code, 0, out)
+  lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/oldcmd")))
+
+  -- Nothing else claims either dropped path here, so both go.
+  repo_write("shrinking/package.lua", shr_v2)
+  local code2, out2 = lib.run_zeta({ "-ReProvide", "shrinking", "--pass" }, e)
+  lib.assert_eq(code2, 0, out2)
+  lib.assert_contains(out2, "removed 2 obsolete file")
+  lib.assert_false(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/oldcmd")))
+  lib.assert_false(lib.exists(path.join(e.ZETA_ROOT, "usr/lib/shared.so")))
+  lib.assert_eq(lib.read(path.join(e.ZETA_ROOT, "usr/bin/shrinking")),
+    "#!/bin/sh\necho shrink v2\n")
+end)
+
+suite:test("-Transcend clears the back-reference of a dropped dependency", function()
+  repo_write("app/package.lua", app_v1)
+  write_index()
+  local e = fresh_env()
+  local code, out = lib.run_zeta({ "-Provide", "app", "--pass" }, e)
+  lib.assert_eq(code, 0, out)
+  local db1 = query_db(e.ZETA_ROOT)
+  lib.assert_eq(db1.reverse_dependents("hello"), { "app" })
+
+  -- v2 ships the same payload but drops the dependency entirely.
+  repo_write("app/package.lua", app_v2_nodep)
+  write_index({ app = { version = "2.0" } })
+
+  local code2, out2 = lib.run_zeta({ "-Transcend", "--pass" }, e)
+  lib.assert_eq(code2, 0, out2)
+  lib.assert_contains(out2, "will transcend app 1.0 -> 2.0")
+
+  local db2 = query_db(e.ZETA_ROOT)
+  lib.assert_eq(db2.get("app").version, "2.0")
+  lib.assert_eq(db2.kind("app"), "package", "an upgrade must not change the registry")
+  lib.assert_eq(db2.get("app").deps, {})
+  lib.assert_true(db2.is_installed("hello"), "a dropped dependency stays installed")
+  lib.assert_eq(db2.reverse_dependents("hello"), {},
+    "the dropped dependent left a stale back-reference")
 end)
 
 -- Multi-ownership tests
