@@ -1762,28 +1762,64 @@ function actions.transcend(flags)
 	-- anything else is a dependency this system has never seen.
 	local plan = resolved
 	local fresh = 0
+	local plan_set = {}
 	for _, item in ipairs(plan) do
+		plan_set[item.name] = true
 		if not upgrade_set[item.name] then fresh = fresh + 1 end
+	end
+
+	-- The fresh plan items one upgrade pulls in: its own closure walked over
+	-- the manifests resolve already fetched, so this costs no downloads. A
+	-- dep that stays installed and satisfied was never resolved further and
+	-- is not in the plan, so the walk stops there -- nothing below it is
+	-- being installed either. The list comes back in plan order, so it is
+	-- stable and topological.
+	local function fresh_under(name, manifest)
+		local seen = { [name] = true }
+		local reachable = {}
+		local stack = { manifest }
+		while #stack > 0 do
+			local m = table.remove(stack)
+			for _, dep in ipairs((m and m.deps) or {}) do
+				if not seen[dep.name] then
+					seen[dep.name] = true
+					if upgrade_set[dep.name] then
+						stack[#stack + 1] = upgrade_set[dep.name].manifest
+					elseif plan_set[dep.name] then
+						reachable[dep.name] = true
+						local dm = manifest_cache[dep.name]
+						if dm then stack[#stack + 1] = dm end
+					end
+				end
+			end
+		end
+		local out = {}
+		for _, item in ipairs(plan) do
+			if reachable[item.name] then out[#out + 1] = item.name end
+		end
+		return out
 	end
 
 	print("")
 	for _, item in ipairs(plan) do
 		local u = upgrade_set[item.name]
 		if u then
-			print(("  will transcend %s %s -> %s"):format(u.name, u.from, u.to))
-		else
-			print(("  will provide %s-%s (new dependency)"):format(
-				item.name, item.manifest.version))
+			print(("  will transcend %s %s to %s"):format(u.name, u.from, u.to))
+			local new_deps = fresh_under(u.name, u.manifest)
+			if #new_deps > 0 then
+				log.warn(("there are new dependents to the %s construct."):format(u.name))
+				print(("  new dependents : %s"):format(table.concat(new_deps, ", ")))
+			end
 		end
 	end
 	print("")
 
     -- ZETA provide a description to chronos using this
-	local desc = ("pre-transcending of %d construct(s)"):format(#plan)
+	local desc = ("pre-transcending of %d construct(s)"):format(#upgrades)
 
 	-- Same rule as -Provide: the prompt's think time belongs to no phase.
 	profile.close()
-	if not confirm(("Transcend %d construct(s)?"):format(#plan), flags.pass) then
+	if not confirm(("Transcend %d construct(s)?"):format(#upgrades), flags.pass) then
 		log.abort("aborted by user")
 		return 0
 	end
