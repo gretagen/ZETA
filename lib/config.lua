@@ -87,7 +87,9 @@ end
 
 -- Writable temp dir
 --
--- <root>/var/tmp/zeta is root-owned on a real system, so the read-only
+-- <root>/var/lib/zeta/tmp is the default: /var/tmp is a tmpfs on some hosts
+-- (HaliadeSYS, and several VM images), so large extractions ran out of space
+-- there, and the directory is root-owned on a real system, so the read-only
 -- commands a normal user runs (-Localize resolving origins, and the manifest
 -- prefetch in -Provide before the privilege gate matters) downloaded into a
 -- directory they cannot write. The failures were swallowed downstream: origins
@@ -100,7 +102,10 @@ local fallback_hooked = false
 local function ensure_dir(dir)
   local d = io.open(dir, "rb")
   if d then d:close() return true end   -- already exists: no fork
-  return path.mkdir_p(dir)
+  -- stderr silenced: the default under /var/lib often cannot be created by a
+  -- non-root user, and writable_tmp_dir() answers that by falling back to
+  -- $TMPDIR, so a raw "mkdir: Permission denied" on every run is pure noise.
+  return path.run("mkdir -p " .. path.quote(dir) .. " 2>/dev/null")
 end
 
 local function writable_tmp_dir(dir)
@@ -260,9 +265,9 @@ function config.load(script_dir)
     repos = repos,
     repo = repos[1],
     local_packages = resolve_local_packages(root, under, cfg_file),
-    cache_dir = getenv("ZETA_CACHE") or (cfg_file and cfg_file.cache_dir) or under("var/cache/zeta"),
+    cache_dir = getenv("ZETA_CACHE") or (cfg_file and cfg_file.cache_dir) or under("var/db/zeta-cache"),
     state_dir = getenv("ZETA_STATE") or (cfg_file and cfg_file.state_dir) or under("var/db/zeta"),
-    tmp_dir = writable_tmp_dir(getenv("ZETA_TMP") or (cfg_file and cfg_file.tmp_dir) or under("var/tmp/zeta")),
+    tmp_dir = writable_tmp_dir(getenv("ZETA_TMP") or (cfg_file and cfg_file.tmp_dir) or under("var/lib/zeta/tmp")),
     reserve_dir = getenv("ZETA_RESERVE") or (cfg_file and cfg_file.reserve_dir) or under("zeta/reserve"),
     jobs = resolve_jobs(cfg_file),
     do_not_solve = resolve_do_not_solve(cfg_file),

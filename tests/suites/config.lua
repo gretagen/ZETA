@@ -83,6 +83,18 @@ suite:test("reset clears the cached script dir", function()
   lib.assert_eq(cfg.local_packages, path.join(root, "usr/share/packages"))
 end)
 
+-- Directory defaults. They resolve under ZETA_ROOT, so a scratch root keeps
+-- the cache and the extraction scratch inside the sandbox.
+suite:test("cache and tmp default under ZETA_ROOT", function()
+  local root = lib.tmpdir("cfg-dirs")
+  config.reset()
+  config.setenv("ZETA_ROOT", root)
+  local cfg = config.load(nil)
+  lib.assert_eq(cfg.cache_dir, path.join(root, "var/db/zeta-cache"))
+  lib.assert_eq(cfg.tmp_dir, path.join(root, "var/lib/zeta/tmp"))
+  config.reset()
+end)
+
 -- Remote repository list. The client consults every configured repository in
 -- order; ZETA_REPOS (space-separated) is the list form, ZETA_REPO the
 -- single-URL form kept for back-compat.
