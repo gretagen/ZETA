@@ -464,7 +464,7 @@ local quotes = {
     "Hold your horses :",
     "Attention :",
     "Attention please :",
-    "Don't forget :"
+    "Don't forget :",
     "Pro-tip :",
     "Wait! :",
     "Spoiler alert :",
@@ -568,7 +568,7 @@ local quotes = {
   	"Nothing exploded. Mark this calendar date!",
   	"Look at you, managing packages like a absolute pro.",
   	"I didn't even have to break a sweat.",
-  	"And another one bites the dust!",!
+  	"And another one bites the dust!",
   	"Smooth operator.",
   	"Easiest job of my life.",
   	"I did all the heavy lifting, but sure, take the credit.",
