@@ -89,7 +89,7 @@ Flags:
   --silence               Suppress tar extraction file listings
   --isolate               With -Provide/-ReProvide/-LocalProvide: install into a
                           self-contained store at <root>/zeta/reserve/<pkg>-<version>
-                          (construct + full dependency closure, exposed through
+                          (construct + full dependent closure, exposed through
                           <root>/zeta/reserve/profile/bin and linked into
                           /usr/bin / /usr/sbin, skipping names already taken).
                           With -Solve: rebuild that store in place.
@@ -122,7 +122,7 @@ Configuration:
 
 Installed state is tracked in three registries under /var/db/zeta:
   packages/<name>      every construct you installed explicitly
-  dependencies/<name>  constructs pulled in automatically as dependencies
+  dependencies/<name>  constructs pulled in automatically as dependents
   isolated/<name>      constructs installed with --isolate (meta carries reserve_root)
 
 Environment:
@@ -1973,8 +1973,8 @@ function actions.transcend(flags)
 		check_libraries(db.files(item.name), config.get().root)
 	end
 	if fresh > 0 then
-		finish(("(transcended %d construct(s), provided %d new dependenc%s)"):format(
-			#upgrades, fresh, fresh == 1 and "y" or "ies"))
+		finish(("(transcended %d construct(s), provided %d new dependent%s)"):format(
+			#upgrades, fresh, fresh == 1 and "" or "s"))
 	else
 		finish(("(transcended %d construct(s))"):format(#upgrades))
 	end
