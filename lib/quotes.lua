@@ -140,17 +140,15 @@ local quotes = {
   },
   
   default = {
-<<<<<<< HEAD
     "So. How are you holding up? BECAUSE I'M A POTATO.",
     "I certainly hope you know what you're doing.",
-=======
->>>>>>> b107f99 (i guess bro)
     "I hope this letter finds you with the best of health, as for myself I'm going well.",
     "It's Haliade not Zerene!",
     "Zenith Energy Turbine Archiver, standing by.",
     "Thank you for using ZETA and HaliadeSYS!",
     "MANKIND IS DEAD. PACKAGES ARE FUEL. ZETA IS FULL.",
     "Well these errands aren't gonna do themselves.",
+    "And thus, today marks the day I sold my soul for a construct.",
     "sudo apt install opsec am i rite",
     "Packages betterr than Amazon!",
     "Ships faster than Aliexpress!",
