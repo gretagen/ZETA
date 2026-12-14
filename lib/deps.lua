@@ -29,7 +29,7 @@ function deps.resolve_many(targets, ctx)
     if not m then
       local res, err = ctx.fetch_manifest(name)
       if not res then
-        error(("cannot resolve dependency %q: %s"):format(name, tostring(err)), 0)
+        error(("cannot resolve dependent %q: %s"):format(name, tostring(err)), 0)
       end
       cache[name] = res
       return res
@@ -40,7 +40,7 @@ function deps.resolve_many(targets, ctx)
   local function walk(name, chain)
     if in_progress[name] then
       chain[#chain + 1] = name
-      error(("dependency cycle detected: %s"):format(table.concat(chain, " -> ")), 0)
+      error(("cycle of dependents detected: %s"):format(table.concat(chain, " -> ")), 0)
     end
     if done[name] then return end
 
@@ -52,13 +52,13 @@ function deps.resolve_many(targets, ctx)
       local inst = ctx.installed_version and ctx.installed_version(dep.name)
       if inst then
         if vercmp.satisfies(inst, dep) then
-          log.detail(("dependency %s satisfied by provided %s-%s"):format(
+          log.detail(("dependent %s satisfied by provided %s-%s"):format(
             dep.name, dep.name, inst))
         else
           -- An installed-but-too-old dependency cannot be fixed by a fresh
           -- install of the same version, so we refuse loudly rather than
           -- produce a subtly broken system.
-          error(("provided %s-%s does not satisfy dependency %s%s%s (use -ReProvide %s)"):format(
+          error(("provided %s-%s does not satisfy dependent %s%s%s (use -ReProvide %s)"):format(
             dep.name, inst, dep.name, dep.op or "", dep.version or "", dep.name), 0)
         end
       else
