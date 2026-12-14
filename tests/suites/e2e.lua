@@ -803,7 +803,7 @@ suite:test("-Transcend provides dependencies the new manifest adds", function()
   lib.assert_contains(out2, "will transcend upgradable 1.0 to 2.0")
   lib.assert_contains(out2, "there are new dependents to the upgradable construct.")
   lib.assert_contains(out2, "new dependents : hello, app")
-  lib.assert_contains(out2, "provided 2 new dependencies")
+  lib.assert_contains(out2, "provided 2 new dependents")
 
   local db2 = query_db(e.ZETA_ROOT)
   lib.assert_eq(db2.get("upgradable").version, "2.0")
