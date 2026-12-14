@@ -304,12 +304,73 @@ suite:test("dependency resolution pulls and orders packages", function()
   local e = fresh_env()
   local code, out = lib.run_zeta({ "-Provide", "app", "--pass" }, e)
   lib.assert_eq(code, 0, out)
+  -- even a single target gets the block header
+  lib.assert_contains(out, "󰏗 - app-1.0")
   lib.assert_contains(out, "will provide hello-1.0")
   lib.assert_contains(out, "will provide app-1.0")
   local db = query_db(e.ZETA_ROOT)
   lib.assert_true(db.is_installed("hello"))
   lib.assert_true(db.is_installed("app"))
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/app")))
+end)
+
+suite:test("-Provide asks once for several targets", function()
+  local e = fresh_env()
+  local code, out = lib.run_zeta({ "-Provide", "app", "hello" }, e, "y\n")
+  lib.assert_eq(code, 0, out)
+  local prompts = 0
+  for _ in out:gmatch("Proceed%?") do prompts = prompts + 1 end
+  lib.assert_eq(prompts, 1, "expected one confirmation for the whole batch:\n" .. out)
+  -- one run, one closing receipt
+  local receipts = 0
+  for _ in out:gmatch("timings:") do receipts = receipts + 1 end
+  lib.assert_eq(receipts, 1, "expected a single timings receipt:\n" .. out)
+  local db = query_db(e.ZETA_ROOT)
+  lib.assert_true(db.is_installed("app"))
+  lib.assert_true(db.is_installed("hello"))
+end)
+
+suite:test("a refused batch prompt installs nothing", function()
+  local e = fresh_env()
+  -- --no-quote so log.abort prints its message instead of a random quote
+  local code, out = lib.run_zeta({ "-Provide", "app", "hello", "--no-quote" }, e, "n\n")
+  lib.assert_eq(code, 0, out)
+  local prompts = 0
+  for _ in out:gmatch("Proceed%?") do prompts = prompts + 1 end
+  lib.assert_eq(prompts, 1, "expected one confirmation for the whole batch:\n" .. out)
+  lib.assert_contains(out, "aborted by user")
+  local db = query_db(e.ZETA_ROOT)
+  lib.assert_false(db.is_installed("app"))
+  lib.assert_false(db.is_installed("hello"))
+end)
+
+suite:test("a target that does not resolve aborts the whole batch", function()
+  local e = fresh_env()
+  local code, out = lib.run_zeta({ "-Provide", "hello", "no-such-construct" }, e, "y\n")
+  lib.assert_eq(code, 1, out)
+  lib.assert_contains(out, "cannot resolve dependent")
+  -- nothing was confirmed, so nothing was installed
+  lib.assert_false(query_db(e.ZETA_ROOT).is_installed("hello"))
+end)
+
+suite:test("a shared dependency is listed once and marked", function()
+  local e = fresh_env()
+  -- app needs hello, app2 needs app: hello and app appear under both targets
+  local code, out = lib.run_zeta({ "-Provide", "app", "app2" }, e, "y\n")
+  lib.assert_eq(code, 0, out)
+  lib.assert_contains(out, "󰏗 - app-1.0")
+  lib.assert_contains(out, "󰏗 - app2-1.0")
+  lib.assert_contains(out, "will provide hello-1.0 (shared)")
+  lib.assert_contains(out, "will provide app-1.0 (shared)")
+  -- blocks are separated by a blank line
+  lib.assert_true(out:find("will provide app-1.0\n\n", 1, true) ~= nil,
+    "expected a blank line between the target blocks:\n" .. out)
+  -- three unique constructs across two targets, no target count in the prompt
+  lib.assert_contains(out, "Provide 3 construct(s)?")
+  lib.assert_not_contains(out, "for 2 targets")
+  local db = query_db(e.ZETA_ROOT)
+  lib.assert_true(db.is_installed("app2"))
+  lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/app2")))
 end)
 
 suite:test("dependencies are tracked separately from packages", function()
