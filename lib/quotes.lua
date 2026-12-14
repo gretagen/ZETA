@@ -1,4 +1,4 @@
-f-- quotes.lua -- random quotes the zeta manager has
+-- quotes.lua -- random quotes the zeta manager has
 -- quotes change based on what action you are currently running.
 -- these are quotes for flags or states
 -- you can disable quotes using the --no-quote flag or in the config

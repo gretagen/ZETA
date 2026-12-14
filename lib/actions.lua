@@ -384,8 +384,16 @@ end
 -- flags.solve: reinstall a package's dependencies without touching the target.
 -- In system mode only the target's direct dependencies are reinstalled; with
 -- --isolate the whole store is rebuilt as a unit (target included).
+--
+-- The flow is cut in two: resolve_install() walks the tree and derives the
+-- store, run_install() fetches, stages and commits. The listing and the Y/N
+-- prompt live between them in install_batch(), so a command given several
+-- names resolves them all, shows every construct once and asks ONCE.
 
-function actions._install(name, flags, opts)
+-- Resolve phase: everything up to (but excluding) the plan listing and the
+-- confirmation. Returns a job table, or nil plus a message the caller prints
+-- when resolution failed.
+local function resolve_install(name, flags, opts)
 	profile.mark("resolve")
 	local source = opts.source
 	local base = config.get().local_packages
@@ -509,7 +517,7 @@ function actions._install(name, flags, opts)
 		return fetch_manifest(n)
 	end
 
-	spinner.start("Resolving dependents")
+	spinner.start("Resolving dependents for " .. name)
 	local target_manifest
 	local ok, plan
 	if direct_only then
@@ -560,14 +568,16 @@ function actions._install(name, flags, opts)
 	end
 	spinner.stop()
 	if not ok then
-		log.error(tostring(plan))
-		return 1
+		return nil, tostring(plan)
 	end
 	if #plan == 0 then
 		if solve then
 			log.info(("no dependents to reprovide for %s"):format(name))
 		end
-		return 0
+		-- Nothing to do is not a failure: the batch skips an empty job and
+		-- never prompts, which is the old flow's "return 0 before the prompt".
+		return { name = name, source = source, solve = solve,
+			plan = {}, target_manifest = target_manifest }
 	end
 
 	-- Identify which repo the target package belongs to by inspecting the
@@ -586,33 +596,78 @@ function actions._install(name, flags, opts)
 		store = reserve.store_path(name, target_manifest and target_manifest.version)
 	end
 
-	local verb = solve and "will reprovide" or "will provide"
-	for _, item in ipairs(plan) do
-		print(("  %s %s-%s"):format(verb, item.name, item.manifest.version))
-	end
-	if isolate then
-		print(("  isolated at %s"):format(store))
-	end
-	print("")
+	return {
+		name = name,
+		source = source,
+		solve = solve,
+		plan = plan,
+		target_manifest = target_manifest,
+		store = store,
+	}
+end
 
-	local confirm_msg
-	if solve and isolate then
-		confirm_msg = ("Reconstruct the isolated store at %s (%d constructs)?"):format(store, #plan)
-	elseif solve then
-		confirm_msg = ("Solve the %d direct dependents of %s?"):format(#plan, name)
-	elseif isolate then
-		confirm_msg = ("Provide %d construct(s) isolated at %s?"):format(#plan, store)
-	else
-		confirm_msg = ("Provided %d construct(s)?"):format(#plan)
+-- One target's block of the listing: every construct it will provide, in
+-- plan order, then its store when isolating. A construct an earlier target
+-- already listed (a shared dependency) is marked instead of repeated, so a
+-- batch lists each construct exactly once. `shown` is keyed name-version and
+-- shared by every block; returns how many entries this block added to it.
+local function print_plan(job, shown)
+	local verb = job.solve and "will reprovide" or "will provide"
+	local fresh = 0
+	for _, item in ipairs(job.plan) do
+		local label = item.name .. "-" .. item.manifest.version
+		if shown[label] then
+			print(("  %s %s %s"):format(verb, label, log.paint("dim", "(shared)")))
+		else
+			shown[label] = true
+			fresh = fresh + 1
+			print(("  %s %s"):format(verb, label))
+		end
 	end
-	-- Wow fancy words
-	-- The plan is on screen: end resolve here so time spent thinking at the
-	-- prompt is not billed to any phase (the receipt reports work, not you).
-	profile.close()
-	if not confirm(confirm_msg, flags.pass) then
-		log.abort("aborted by user")
-		return 0
+	if job.store then
+		print(("  isolated at %s"):format(job.store))
 	end
+	return fresh
+end
+
+-- The one prompt for the whole batch. A single target keeps the wording it
+-- always had, several targets say so, and the count is the number of unique
+-- constructs the listing showed (shared dependencies counted once).
+local function confirm_msg(jobs, unique)
+	local n = #jobs
+	local first = jobs[1]
+	if n == 1 then
+		if first.solve and first.store then
+			return ("Reconstruct the isolated store at %s (%d constructs)?"):format(first.store, #first.plan)
+		elseif first.solve then
+			return ("Solve the %d direct dependents of %s?"):format(#first.plan, first.name)
+		elseif first.store then
+			return ("Provide %d construct(s) isolated at %s?"):format(#first.plan, first.store)
+		end
+		return ("Provided %d construct(s)?"):format(#first.plan)
+	end
+	if first.solve and first.store then
+		return ("Reconstruct %d isolated stores (%d constructs)?"):format(n, unique)
+	elseif first.solve then
+		return ("Solve the %d direct dependents of %d construct(s)?"):format(unique, n)
+	elseif first.store then
+		return ("Provide %d construct(s) isolated in %d stores?"):format(unique, n)
+	end
+	return ("Provide %d construct(s) for %d targets?"):format(unique, n)
+end
+
+-- Execute phase: fetch, verify, stage and commit one resolved job. No
+-- listing and no prompt here, the batch has already shown and confirmed
+-- everything. Returns 0 on success, 1 on the first hard failure, which stops
+-- the batch exactly like the old per-name loop did.
+local function run_install(job, flags)
+	local name = job.name
+	local plan = job.plan
+	local store = job.store
+	local source = job.source
+	local isolate = flags.isolate == true
+	-- Was the caller's job right after confirm(); owning it here gives every
+	-- job its own fetch slice in the receipt.
 	profile.mark("fetch")
 
 	local installed = {}
@@ -843,8 +898,73 @@ function actions._install(name, flags, opts)
 		end
 	end
 
-	finish(("(provided %s-%s)"):format(name, target_manifest and target_manifest.version or "?"))
 	return 0
+end
+
+-- One confirmation for a whole batch: resolve every target first (a target
+-- that does not resolve aborts before anything is listed or installed), list
+-- every construct that is going to be provided, ask once, then run the jobs
+-- in order and stop at the first hard failure. --pass skips the prompt as
+-- before. An empty entry list does nothing and never prompts.
+local function install_batch(entries, flags)
+	local jobs = {}
+	for _, e in ipairs(entries) do
+		local job, err = resolve_install(e.name, flags, { source = e.source })
+		if not job then
+			log.error(err)
+			return 1
+		end
+		if #job.plan > 0 then
+			jobs[#jobs + 1] = job
+		end
+	end
+	if #jobs == 0 then
+		return 0
+	end
+
+	local shown = {}
+	local unique = 0
+	for _, job in ipairs(jobs) do
+		-- A bare list stops being readable past one target, so each block is
+		-- headed by the construct it belongs to.
+		if #jobs > 1 then
+			print(("  target %s-%s"):format(job.name,
+				job.target_manifest and job.target_manifest.version or "?"))
+		end
+		unique = unique + print_plan(job, shown)
+	end
+	print("")
+
+	-- Wow fancy words
+	-- The plan is on screen: end resolve here so time spent thinking at the
+	-- prompt is not billed to any phase (the receipt reports work, not you).
+	profile.close()
+	if not confirm(confirm_msg(jobs, unique), flags.pass) then
+		log.abort("aborted by user")
+		return 0
+	end
+
+	local provided = {}
+	for i, job in ipairs(jobs) do
+		if #jobs > 1 then
+			log.step(("providing %s (%d/%d)"):format(job.name, i, #jobs))
+		end
+		local code = run_install(job, flags)
+		if code ~= 0 then
+			return code
+		end
+		provided[#provided + 1] = job.name .. "-"
+			.. (job.target_manifest and job.target_manifest.version or "?")
+	end
+	finish(("(provided %s)"):format(table.concat(provided, ", ")))
+	return 0
+end
+
+-- A single name is just a batch of one, so the one-package flow keeps its
+-- exact listing, prompt and receipt while a command given several names asks
+-- once for all of them.
+function actions._install(name, flags, opts)
+	return install_batch({ { name = name, source = opts.source } }, flags)
 end
 
 -- Shown when a normal (non-isolated) install targets a package that only
@@ -857,6 +977,7 @@ local ISOLATED_CONFLICT_MSG = ("this construct has already been provided as isol
   -- wow stupid design I really gotta rewrite this
 
 function actions.provide(names, flags)
+	local entries = {}
 	for _, raw in ipairs(names) do
 		local name = path.sanitize_name(raw)
 		if not name then
@@ -880,17 +1001,18 @@ function actions.provide(names, flags)
 				local m = flags.isolate and db.isolated_meta(name) or db.get(name)
 				log.warn(("%s-%s has already been provided -- use -ReProvide instead, maybe you wanted to check if it was?"):format(name, m and m.version or "?"))
 			else
-				local ok = actions._install(name, flags, { source = "remote" })
-				if ok ~= 0 then
-					return ok
-				end
+				entries[#entries + 1] = { name = name, source = "remote" }
 			end
 		end
 	end
-	return 0
+	return install_batch(entries, flags)
 end
 
 function actions.reprovide(names, flags)
+	-- -ReProvide always reinstalls, so force is set for the whole batch
+	-- (the per-name checks below still read the caller's flags).
+	local iflags = { pass = flags.pass, force = true, isolate = flags.isolate }
+	local entries = {}
 	for _, raw in ipairs(names) do
 		local name = path.sanitize_name(raw)
 		if not name then
@@ -900,17 +1022,10 @@ function actions.reprovide(names, flags)
 		if not flags.isolate and not flags.force and db.isolated(name) then
 			log.warn(ISOLATED_CONFLICT_MSG)
 		else
-			local ok = actions._install(name, {
-				pass = flags.pass,
-				force = true,
-				isolate = flags.isolate,
-			}, { source = "remote" })
-			if ok ~= 0 then
-				return ok
-			end
+			entries[#entries + 1] = { name = name, source = "remote" }
 		end
 	end
-	return 0
+	return install_batch(entries, iflags)
 end
 
 -- -Solve repairs a package by reinstalling its direct dependencies.
@@ -918,6 +1033,10 @@ end
 -- self-contained store is rebuilt whole, target included.
 function actions.solve(names, flags)
 	local isolate = flags.isolate == true
+	-- A repair reinstalls what it walks over: force for the whole batch, and
+	-- solve marks the direct-dependencies-only plan.
+	local iflags = { pass = flags.pass, force = true, isolate = isolate, solve = true }
+	local entries = {}
 	for _, raw in ipairs(names) do
 		local name = path.sanitize_name(raw)
 		if not name then
@@ -954,20 +1073,13 @@ function actions.solve(names, flags)
 			log.error(("%s is on the do-not-solve list; replacing it under a running system destabilises every linked process (use -ReProvide %s if you really mean to)"):format(name, name))
 			return 1
 		end
-		local ok = actions._install(name, {
-			pass = flags.pass,
-			force = true,
-			isolate = isolate,
-			solve = true,
-		}, { source = "remote" })
-		if ok ~= 0 then
-			return ok
-		end
+		entries[#entries + 1] = { name = name, source = "remote" }
 	end
-	return 0
+	return install_batch(entries, iflags)
 end
 
 function actions.localprovide(names, flags)
+	local entries = {}
 	for _, raw in ipairs(names) do
 		local name = path.sanitize_name(raw)
 		if not name then
@@ -987,14 +1099,11 @@ function actions.localprovide(names, flags)
 				local m = flags.isolate and db.isolated_meta(name) or db.get(name)
 				log.warn(("%s-%s has already been provided, you should -ReProvide instead, maybe you just wanted to check if it was?"):format(name, m and m.version or "?"))
 			else
-				local ok = actions._install(name, flags, { source = "local" })
-				if ok ~= 0 then
-					return ok
-				end
+				entries[#entries + 1] = { name = name, source = "local" }
 			end
 		end
 	end
-	return 0
+	return install_batch(entries, flags)
 end
 
 -- A meta list (deps or dependents) as a table cell: names joined by spaces,
