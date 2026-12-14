@@ -1816,7 +1816,7 @@ function actions.transcend(flags)
 	print("")
 
     -- ZETA provide a description to chronos using this
-	local desc = ("pre-transcending of %d construct(s)"):format(#upgrades)
+	local desc = ("pre-transcendance of %d construct(s)"):format(#upgrades)
 
 	-- Same rule as -Provide: the prompt's think time belongs to no phase.
 	profile.close()
@@ -1832,7 +1832,7 @@ function actions.transcend(flags)
 	-- the test suite happens to run as root (it would touch /boot/limine.conf).
 	if cfg.root == "/" then
 		if not path.run("chronos create " .. path.quote(desc)) then
-			log.warn("ZETA could not create a chronos generation, transcending without a rollback point.")
+			log.warn("ZETA could not create a generation, proceeding with transcendance without a rollback point.")
 		end
 	end
 	profile.mark("fetch")

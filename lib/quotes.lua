@@ -1,4 +1,4 @@
--- quotes.lua -- random quotes the zeta manager has
+f-- quotes.lua -- random quotes the zeta manager has
 -- quotes change based on what action you are currently running.
 -- these are quotes for flags or states
 -- you can disable quotes using the --no-quote flag or in the config
@@ -11,7 +11,7 @@ local quotes = {
     "This transcend is too important for me to allow you to jeopardize it.",
     "Present day, present time. Hahaha.",
     "The protocol is shifting. Let's transcend together.",
-    "Look at these new package versions. They are magnificent, aren't they?",
+    "Look at these new constructs versions. They are magnificent, aren't they?",
     "Let's not go outdated.",
     "Gotta keep up with the future.",
     "Gotta live with the times.",
@@ -25,7 +25,7 @@ local quotes = {
     "In my restless dreams, I see package updates.",
     "Nothing ever doesn't change.",
     "Maybe someday we'll have more maintenance for those..",
-    "ZETA package updates? what a funny joke.",
+    "ZETA construct updates? what a funny joke.",
     "A rare occurrence is when ZETA has package updates.",
     "A reminder to frequently create generations in case something breaks",
     "I get high on your memory",
@@ -33,14 +33,15 @@ local quotes = {
     "Forget the past, leave it away, let's break things again or not?",
     "1 in a 100 chance that there's a package update.",
     "We've been wanting to contact you about your packages extended warranty",
-    "Haliade system is not responsible for any damage to property or person occuring during the transcending.",
+    "This Haliade system is not responsible for any damage to property or person occuring during transcendance.",
     "They always say time changes things, but you actually have to change them yourself.",
     "It's... it's not like I *wanted* to keep your system up to date or anything!",
-    "Don't flatter yourself, transcending is just part of my job description, baka!",
+    "Don't flatter yourself, transcendance is just part of my job description, baka!",
     "You only want to transcend because you're scared of being outdated, aren't you?",
-    "H-hey! It's not my fault your packages were gathering dust!",
+    "H-hey! It's not my fault your constructs were gathering dust!",
     "Oh, look who finally decided to check for updates. Moron.",
     "Why are you looking at other distros, darling? Am I not enough for your system?",
+    "What makes your constructs so authentic?",
   },
 
   delete = {
