@@ -140,8 +140,11 @@ local quotes = {
   },
   
   default = {
+<<<<<<< HEAD
     "So. How are you holding up? BECAUSE I'M A POTATO.",
     "I certainly hope you know what you're doing.",
+=======
+>>>>>>> b107f99 (i guess bro)
     "I hope this letter finds you with the best of health, as for myself I'm going well.",
     "It's Haliade not Zerene!",
     "Zenith Energy Turbine Archiver, standing by.",
