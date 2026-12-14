@@ -62,7 +62,8 @@ function checksum.verify(file, expected, opts)
   if not got then
     return nil, ("couldn't compute sha256 for %s"):format(file)
   end
-  log.detail(("checksum: %s = %s (%s)"):format(path.basename(file), got, via))
+  log.detail(("checksum: %s = %s (%s)"):format(path.basename(file), got, via),
+    log.CHECKSUM_BULLET)
   if got ~= expected then
     return nil, ("sha256 mismatch for %s:\n  expected %s\n  got      %s\n" ..
       "I recommend you report this to package maintenance."):format(

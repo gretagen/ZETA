@@ -51,7 +51,7 @@ function repo.fetch_manifest(name)
   local last_err
   for _, base in ipairs(repos) do
     local url = path.join(base, "packages", name, "package.lua")
-    log.detail(("fetching manifest %s"):format(url))
+    log.detail(("fetching manifest %s"):format(url), log.FETCH_BULLET)
     local src, err = fetch.read(url)
     if not src then
       last_err = err
@@ -85,7 +85,7 @@ function repo.fetch_index()
   local any_err
   for _, base in ipairs(repos) do
     local url = path.join(base, "packages", "index.lua")
-    log.detail(("fetching index %s"):format(url))
+    log.detail(("fetching index %s"):format(url), log.FETCH_BULLET)
     local src, err = fetch.read(url)
     if not src then
       any_err = any_err or err

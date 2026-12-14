@@ -24,7 +24,7 @@ local path = require("path")
 -- wrapper or suspend/resume would re-enter themselves through it.
 local raw_write = io.write
 
-local CLASSIC = { "/", "-", "\\", "|" }
+local CLASSIC = { "", "", "", "", "","" }
 
 -- The progress-counter cycle, adapted from bash_loading_animations' BLA_box
 -- (MIT, Silejonu) and shown bracketed. It is still called BRAILLE because it
@@ -38,7 +38,7 @@ spinner.BRAILLE = { "󰵕", "󰵑", "󰵌", }
 -- dependency-extraction row, which already carries a counter and only needs to
 -- show that work is still happening. Upstream pads with U+00A0; plain spaces
 -- render identically and keep invisible characters out of source.
-spinner.METRO = { "[   ]", "[=  ]", "[== ]", "[===]", }
+spinner.METRO = { "󰋙", "󰫃", "󰫄", "󰫅","󰫆","󰫇","󰫈", }
 local METRO_INTERVAL = 0.1
 
 -- One braille frame per redraw. Progress counters redraw on their own tick

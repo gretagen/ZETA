@@ -583,10 +583,12 @@ local function resolve_install(name, flags, opts)
 	-- Identify which repo the target package belongs to by inspecting the
 	-- manifest URL. The repo name lives in the path between the host and the
 	-- packages/ prefix: .../zeta-<kind>/.../<name>/package.lua
+	local origin
 	if target_manifest and target_manifest.url then
 		local repo_name = target_manifest.url:match("zeta%-([^/]+)")
 		if repo_name then
-			log.step("Core construct found at: zeta-" .. repo_name)
+			origin = "zeta-" .. repo_name
+			log.step("Core construct found at: " .. origin)
 		end
 	end
 
@@ -603,6 +605,7 @@ local function resolve_install(name, flags, opts)
 		plan = plan,
 		target_manifest = target_manifest,
 		store = store,
+		origin = origin,
 	}
 end
 
@@ -631,8 +634,11 @@ local function print_plan(job, shown)
 end
 
 -- The one prompt for the whole batch. A single target keeps the wording it
--- always had, several targets say so, and the count is the number of unique
--- constructs the listing showed (shared dependencies counted once).
+-- always had (its store path or name are useful when there is only one);
+-- several targets only carry the construct count, because the blocks on
+-- screen already say which targets and which stores are involved. The count
+-- is the number of unique constructs the listing showed (shared
+-- dependencies counted once).
 local function confirm_msg(jobs, unique)
 	local n = #jobs
 	local first = jobs[1]
@@ -647,13 +653,13 @@ local function confirm_msg(jobs, unique)
 		return ("Provided %d construct(s)?"):format(#first.plan)
 	end
 	if first.solve and first.store then
-		return ("Reconstruct %d isolated stores (%d constructs)?"):format(n, unique)
+		return ("Reconstruct the isolated stores (%d constructs)?"):format(unique)
 	elseif first.solve then
-		return ("Solve the %d direct dependents of %d construct(s)?"):format(unique, n)
+		return ("Solve the %d direct dependents?"):format(unique)
 	elseif first.store then
-		return ("Provide %d construct(s) isolated in %d stores?"):format(unique, n)
+		return ("Provide %d construct(s) isolated?"):format(unique)
 	end
-	return ("Provide %d construct(s) for %d targets?"):format(unique, n)
+	return ("Provide %d construct(s)?"):format(unique)
 end
 
 -- Execute phase: fetch, verify, stage and commit one resolved job. No
@@ -924,13 +930,15 @@ local function install_batch(entries, flags)
 
 	local shown = {}
 	local unique = 0
-	for _, job in ipairs(jobs) do
-		-- A bare list stops being readable past one target, so each block is
-		-- headed by the construct it belongs to.
-		if #jobs > 1 then
-			print(("  target %s-%s"):format(job.name,
-				job.target_manifest and job.target_manifest.version or "?"))
-		end
+	for i, job in ipairs(jobs) do
+		-- One block per target, blank line between them: the header names the
+		-- construct (and the repo it came from) so everything printed under it
+		-- is clearly that target's.
+		if i > 1 then print("") end
+		local header = job.name .. "-"
+			.. (job.target_manifest and job.target_manifest.version or "?")
+		if job.origin then header = header .. " (" .. job.origin .. ")" end
+		print(log.TARGET_BULLET .. header)
 		unique = unique + print_plan(job, shown)
 	end
 	print("")

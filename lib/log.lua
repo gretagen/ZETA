@@ -90,11 +90,29 @@ end
 -- TERM/NO_COLOR aware, plain text when colour is off.
 log.paint = paint
 
--- sstyle turbine points
+-- sstyle points
 -- Yes I know you can not see them in a tty
--- that's on purpose
+-- that's on purpose (I wish it wasn't)
 local QUOTE_BULLET = " 󱪈 - " -- for quotes
 local TIMING_BULLET = " 󱪉 - " -- for timings
+local DETAIL_BULLET = " 󰔷   " -- secondary lines, the default
+local FETCH_BULLET = " 󰦗 | " -- transfers: manifests, index
+local CHECK_BULLET = " 󱃲 - " -- dependency checks
+local TARGET_BULLET = " 󰏗 - " -- one block of an install listing
+local WARN_BULLET = " 󰀦 - " -- warnings
+local ERROR_BULLET = " !! - " -- errors
+local COMMIT_BULLET = " 󰸞 " -- transaction summary
+local CHECKSUM_BULLET = " 󱤟 - " -- payload digests
+
+-- Public so a call site can pass the bullet that matches what it is saying
+-- (log.detail's second argument); every other detail line keeps the default.
+log.FETCH_BULLET = FETCH_BULLET
+log.CHECK_BULLET = CHECK_BULLET
+log.TARGET_BULLET = TARGET_BULLET
+log.WARN_BULLET = WARN_BULLET
+log.ERROR_BULLET = ERROR_BULLET
+log.COMMIT_BULLET = COMMIT_BULLET
+log.CHECKSUM_BULLET = CHECKSUM_BULLET
 
 -- A random quote on its own line: glyph bullet, text in literal quotes so it
 -- reads as a spoken line instead of a system message. nil text prints nothing,
@@ -115,7 +133,7 @@ end
 
 function log.step(msg)
   if quiet or not narration then return end
-  print(paint("blue", "==> " .. msg))
+  print(paint("blue", "=> " .. msg))
 end
 
 function log.ok(msg)
@@ -125,15 +143,14 @@ function log.ok(msg)
   print(paint("green", " " .. (q or "ok") .. "  " .. msg))
 end
 
+-- Warnings and errors keep their colour split (bullet + quote painted,
+-- message plain) and both stay on stderr; the terminal shows them inline.
 function log.warn(msg)
   if quiet then return end
   settle()
   local q = quotes.is_enabled() and quotes.pick(quotes.warn) or nil
-  if q then
-    io.stderr:write(paint("yellow", q) .. " " .. msg .. "\n")
-  else
-    io.stderr:write(paint("yellow", "warn") .. " " .. msg .. "\n")
-  end
+  -- warn quotes already carry their own " :", the message follows it
+  io.stderr:write(paint("yellow", WARN_BULLET .. (q or "warn")) .. " " .. msg .. "\n")
 end
 
 function log.error(msg)
@@ -141,9 +158,9 @@ function log.error(msg)
   settle()
   local q = quotes.is_enabled() and quotes.pick(quotes.error) or nil
   if q then
-    io.stderr:write(paint("red", q) .. "\nCause: " .. msg .. "\n")
+    io.stderr:write(paint("red", ERROR_BULLET .. q) .. "\nCause: " .. msg .. "\n")
   else
-    io.stderr:write(paint("red", "error") .. " " .. msg .. "\n")
+    io.stderr:write(paint("red", ERROR_BULLET .. "error") .. " " .. msg .. "\n")
   end
 end
 
@@ -167,9 +184,20 @@ function log.info(msg)
   print(" -   " .. msg)
 end
 
-function log.detail(msg)
+-- Transaction summary: what actually landed, printed once the entry counter
+-- has settled. Separate from log.info so notices keep their plain bullet.
+function log.commit(msg)
+  if quiet then return end
+  settle()
+  print(COMMIT_BULLET .. msg)
+end
+
+-- `bullet` optionally replaces the default " .   " prefix: transfers and
+-- dependency checks carry their own glyph (see FETCH_BULLET/CHECK_BULLET),
+-- everything else stays on the default so the line means "aside".
+function log.detail(msg, bullet)
   if quiet or not narration then return end
-  print(paint("dim", " .   " .. msg))
+  print(paint("dim", (bullet or DETAIL_BULLET) .. msg))
 end
 
 -- Print multiple detail messages in a single print() call for instant output.
@@ -177,7 +205,7 @@ function log.detail_batch(msgs)
   if quiet or not narration or #msgs == 0 then return end
   local buf = {}
   for _, msg in ipairs(msgs) do
-    buf[#buf + 1] = " .   " .. msg
+    buf[#buf + 1] = DETAIL_BULLET .. msg
   end
   print(paint("dim", table.concat(buf, "\n")))
 end

@@ -342,6 +342,7 @@ local quotes = {
     "You've got to be kidding.",
     "CONTAINMENT BREACH! WARNING! CONTAINMENT BREACH!",
     "+ENRAGED",
+    "💀💀💀",
     "Warning : Hazardous Chemicals detected",
   	"Oh hell naw",
   	"WE DO NOT BREAK USERSPACE!",
@@ -478,7 +479,7 @@ local quotes = {
     "Not critical : but beware :",
     "Watch out! :",
     "Look out! :",
-    "Careful, :",
+    "Careful :",
     "Incoming transmission :",
     "You must be aware of the fact that :",
     "You've got mail from zeta! :",
@@ -501,37 +502,13 @@ local quotes = {
     "Beware :",
     
  },
-
+   -- nooo gretagen why did remove the okay quotesss
+   -- Because ugly output
+   -- And no I'm not going to rewrite the whole thing just for a single change
+   -- just put a checkmark there and it works fine
+   -- if you don't like it, then FUCK OFF.
   okay = {
-  	"Okay!",
-  	"Good!",
-   	"Great!",
-  	"Alright!",
-  	"Fascinating!",
-  	"Perfect!",
-  	"Nice!",
-  	"Sweet!",
-  	"Yes!",
-  	"Cool!",
-  	"Brilliant!",
-  	"Done!",
-  	"Hell yea!",
-  	"Success!",
-  	"Hmhm",
-  	"Yes!",
-  	"Yeah!",
-  	"Ok!",
-  	"Fine!",
-  	"Yay!",
-  	"Woohoo!",
-  	":]",
-  	"Correct!",
-  	"Lgtm!",
-  	":)",
-  	"Astonishing!",
-  	"Unbelievable!",
-  	"Brilliant!",
-  	"Insane!",
+  	"󰸞",
    },
 
   success = {

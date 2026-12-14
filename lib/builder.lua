@@ -826,13 +826,13 @@ function builder.commit_all(items, opts)
     draw(true)
   end
   if counts.files > 0 then
-    log.info(("- committed %d files to %s"):format(counts.files, dest_root))
+    log.commit(("committed %d files to %s"):format(counts.files, dest_root))
   end
   if counts.symlinks > 0 then
-    log.info(("- committed %d symlinks to %s"):format(counts.symlinks, dest_root))
+    log.commit(("committed %d symlinks to %s"):format(counts.symlinks, dest_root))
   end
   if counts.dirs > 0 then
-    log.info(("- committed %d dirs to %s"):format(counts.dirs, dest_root))
+    log.commit(("committed %d dirs to %s"):format(counts.dirs, dest_root))
   end
 
   -- Everything that will ever be on disk is on disk now: wire dependents in
@@ -869,7 +869,7 @@ function builder.commit_all(items, opts)
       end
     end
     if dropped > 0 then
-      log.info(("- removed %d obsolete file(s)"):format(dropped))
+      log.commit(("removed %d obsolete file(s)"):format(dropped))
     end
 
     -- Same idea for dependency back-references: a new manifest that dropped

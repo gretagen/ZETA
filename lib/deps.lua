@@ -53,7 +53,7 @@ function deps.resolve_many(targets, ctx)
       if inst then
         if vercmp.satisfies(inst, dep) then
           log.detail(("dependent %s satisfied by provided %s-%s"):format(
-            dep.name, dep.name, inst))
+            dep.name, dep.name, inst), log.CHECK_BULLET)
         else
           -- An installed-but-too-old dependency cannot be fixed by a fresh
           -- install of the same version, so we refuse loudly rather than

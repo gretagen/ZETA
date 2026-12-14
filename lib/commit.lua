@@ -532,13 +532,13 @@ function commit.apply(staging, opts)
   -- Per-type summary (batch mode: the caller prints one aggregate summary).
   if not batch then
     if file_count > 0 then
-      log.info(("- committed %d files to %s"):format(file_count, root))
+      log.commit(("committed %d files to %s"):format(file_count, root))
     end
     if sym_count > 0 then
-      log.info(("- committed %d symlinks to %s"):format(sym_count, root))
+      log.commit(("committed %d symlinks to %s"):format(sym_count, root))
     end
     if dir_count > 0 then
-      log.info(("- committed %d dirs to %s"):format(dir_count, root))
+      log.commit(("committed %d dirs to %s"):format(dir_count, root))
     end
   end
 
