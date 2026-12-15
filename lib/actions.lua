@@ -137,6 +137,7 @@ Environment:
   ZETA_VERBOSE         Verbose output (1 or true to enable)          (default: false)
   ZETA_RESERVE         Isolated construct store location               (default: $ZETA_ROOT/zeta/reserve)
   ZETA_JOBS            Constructs provided at the same time (or "nproc")  (default: 2)
+  ZETA_FETCH_JOBS      Concurrent downloads in one fetch batch        (default: 4 payloads, 8 manifests)
 
 Construct format (one package.lua per construct, returning a table):
   return {
@@ -666,6 +667,11 @@ end
 -- listing and no prompt here, the batch has already shown and confirmed
 -- everything. Returns 0 on success, 1 on the first hard failure, which stops
 -- the batch exactly like the old per-name loop did.
+--
+-- Fetch, verify and staging are pipelined: every payload is verified and
+-- staged into tmp as soon as it lands, while its siblings are still
+-- downloading. Commit stays last, so nothing on disk is touched until every
+-- package is staged, and every failure path discards every staged tree.
 local function run_install(job, flags)
 	local name = job.name
 	local plan = job.plan
@@ -673,83 +679,146 @@ local function run_install(job, flags)
 	local source = job.source
 	local isolate = flags.isolate == true
 	-- Was the caller's job right after confirm(); owning it here gives every
-	-- job its own fetch slice in the receipt.
+	-- job its own fetch slice in the receipt. Overlapped verify/extract time
+	-- lands in this slice too, which is honest: that is when it ran.
 	profile.mark("fetch")
 
 	local installed = {}
 	local pre_fetched = {}
+	local staged = {}
 
-	-- Phase 1: Resolve and download all payloads in parallel.
-	local fetch_items = {}
-	for _, item in ipairs(plan) do
-		if isolate or not (db.is_installed(item.name) and not flags.force) then
-			local info, err = builder.fetch_payload(item.manifest, {
-				local_dir = item.manifest._local_dir,
-			})
-			if info then
-				if info.cached then
-					pre_fetched[item.name] = info.cached
-				elseif info.url then
-					fetch_items[#fetch_items + 1] = {
-						url = info.url,
-						dest = info.dest,
-						label = item.manifest.name .. "-" .. item.manifest.version,
-						_name = item.name,
-					}
-				end
-			elseif err then
-				log.warn(("could not resolve payload for %s: %s"):format(item.name, tostring(err)))
-			end
-		end
-	end
-
-	if #fetch_items > 0 then
-		local results = fetch.get_parallel(fetch_items)
-		for i, result in ipairs(results) do
-			local item_name = fetch_items[i]._name
-			if result.err then
-				log.error(("download failed for %s: %s"):format(item_name, result.err))
-				return 1
-			elseif result.dest then
-				pre_fetched[item_name] = result.dest
-			end
-		end
-	end
-
-	-- The work list: everything that is really going to be staged. An isolated
-	-- install stages the whole plan; a system install skips what is already
-	-- provided (unless --force says otherwise).
+	-- The work list: everything that is really going to be staged, built
+	-- before the fetch so the pipeliner below knows the whole plan up
+	-- front. An isolated install stages the whole plan; a system install
+	-- skips what is already provided (unless --force says otherwise).
 	local todo = {}
+	local plan_by_name = {}
 	for _, item in ipairs(plan) do
 		if isolate or not (db.is_installed(item.name) and not flags.force) then
 			todo[#todo + 1] = item
+			plan_by_name[item.name] = item
 		else
 			log.warn(("%s already provided, skipping"):format(item.name))
 		end
 	end
 
-	-- Phase 2: Verify every downloaded payload before touching the system:
-	-- a corrupt archive aborts here, with nothing extracted or committed.
+	-- Phase 1: resolve what has to be downloaded. Cached payloads queue
+	-- for staging during the downloads below; the target never joins the
+	-- queue, it extracts after the batch with its own member listing.
+	local fetch_items = {}
+	local queue = {}
+	for _, item in ipairs(todo) do
+		local info, err = builder.fetch_payload(item.manifest, {
+			local_dir = item.manifest._local_dir,
+		})
+		if info then
+			if info.cached then
+				pre_fetched[item.name] = info.cached
+				if item.name ~= name then
+					queue[#queue + 1] = item
+				end
+			elseif info.url then
+				fetch_items[#fetch_items + 1] = {
+					url = info.url,
+					dest = info.dest,
+					label = item.manifest.name .. "-" .. item.manifest.version,
+					_name = item.name,
+				}
+			end
+		elseif err then
+			log.warn(("could not resolve payload for %s: %s"):format(item.name, tostring(err)))
+		end
+	end
+
+	-- Stage one package into tmp while the batch is still downloading.
+	-- The batch bar is settled first so step/ok output lands on a clean
+	-- line (it repaints below on the next tick); file chatter (tar -v)
+	-- stays off exactly as the extract row used to gate it. stage_one
+	-- verifies the sha256 itself when `verified` is not passed, so this
+	-- is verify+stage in one call. Throws: the caller aborts the batch
+	-- and discards every staged tree, the system stays untouched.
+	local function stage_now(item, payload)
+		fetch.settle_row()
+		local prev_silent = log.is_file_silent()
+		log.set_file_silent(true)
+		local ok, res = pcall(builder.stage_one, item.manifest, {
+			local_dir = item.manifest._local_dir,
+			payload = payload,
+		})
+		log.set_file_silent(prev_silent)
+		if not ok then error(res, 0) end
+		staged[item.name] = res
+	end
+
+	-- Every payload is verified and staged as soon as it lands, behind its
+	-- siblings' downloads. The target is held back for its dedicated
+	-- extract row; a failed download aborts here instead of after the
+	-- whole batch.
+	local function on_complete(entry, result)
+		local n = entry._name
+		if result.err then
+			error(("download failed for %s: %s"):format(n, result.err), 0)
+		end
+		pre_fetched[n] = result.dest
+		local item = plan_by_name[n]
+		if item and n ~= name and not staged[n] then
+			stage_now(item, result.dest)
+		end
+	end
+
+	-- One already-cached package per idle monitor tick.
+	local function on_idle()
+		local item = table.remove(queue, 1)
+		if item and not staged[item.name] then
+			stage_now(item, pre_fetched[item.name])
+		end
+	end
+
+	if #fetch_items > 0 then
+		local ok, err = pcall(fetch.get_parallel, fetch_items, {
+			max_jobs = 4,          -- fewer, fatter streams; see fetch.lua
+			heavy_first = true,    -- the big tarball owns an early stream
+			on_complete = on_complete,
+			on_idle = on_idle,
+		})
+		if not ok then
+			fetch.settle_row()
+			for _, s in pairs(staged) do builder.discard_staged(s) end
+			log.error(tostring(err))
+			return 1
+		end
+	end
+
+	-- Residual: what the batch could not stage (payload-less items, queue
+	-- leftovers, the target). Verify everything left before touching the
+	-- system: a corrupt archive aborts here with nothing committed, and
+	-- every failure path above and below discards all staged trees.
 	profile.mark("verify")
 	local verify_items = {}
 	for _, item in ipairs(todo) do
-		verify_items[#verify_items + 1] = {
-			manifest = item.manifest,
-			payload = pre_fetched[item.name],
-		}
+		if not staged[item.name] and pre_fetched[item.name] then
+			verify_items[#verify_items + 1] = {
+				manifest = item.manifest,
+				payload = pre_fetched[item.name],
+			}
+		end
 	end
 	local vok, verr = pcall(builder.verify_all, verify_items)
 	if not vok then
+		fetch.settle_row()
+		for _, s in pairs(staged) do builder.discard_staged(s) end
 		log.error(tostring(verr))
 		return 1
 	end
-	warn_stage_fit((function()
-		local ps = {}
-		for _, it in ipairs(verify_items) do
-			if it.payload then ps[#ps + 1] = it.payload end
-		end
-		return ps
-	end)())
+	-- All payloads are on disk now. Deps staged during the download ran
+	-- before this preflight (an ENOSPC there aborts cleanly instead);
+	-- everything left is guarded here exactly as before.
+	local all_payloads = {}
+	for _, item in ipairs(todo) do
+		local p = pre_fetched[item.name]
+		if p then all_payloads[#all_payloads + 1] = p end
+	end
+	warn_stage_fit(all_payloads)
 	profile.mark("extract")
 
 	-- A store is self-contained: nothing outside references its internals
@@ -782,21 +851,27 @@ local function run_install(job, flags)
 		end
 	end
 
-	-- Phase 3: Extract and build every package into its staging tree. Nothing
-	-- commits until every package has been staged successfully.
+	-- Phase 3: anything the pipeliner did not stage (payload-less deps,
+	-- queue leftovers) extracts behind the dependents row; usually none,
+	-- since deps stage during the download. Nothing commits until every
+	-- package is staged successfully.
 	--
-	-- Two phases, each with its own counter: the dependencies stage behind one
-	-- row that rewrites in place, then the last archive extracts alone with
-	-- its member listing -- that final listing is the package the user
-	-- actually asked for. --silence still suppresses it.
-	local staged = {}
+	-- Two phases, each with its own counter: the remaining dependencies
+	-- stage behind one row that rewrites in place, then the last archive
+	-- extracts alone with its member listing -- that final listing is the
+	-- package the user actually asked for. --silence still suppresses it.
+	local unstaged_deps = {}
 	local total = #todo
-	local n_deps = total - 1
+	for i = 1, total - 1 do
+		local item = todo[i]
+		if not staged[item.name] then
+			unstaged_deps[#unstaged_deps + 1] = item
+		end
+	end
 
-	if n_deps > 0 then
-		local draw, finish = begin_extract_row("dependents", n_deps)
-		for i = 1, n_deps do
-			local item = todo[i]
+	if #unstaged_deps > 0 then
+		local draw, finish = begin_extract_row("dependents", #unstaged_deps)
+		for i, item in ipairs(unstaged_deps) do
 			local m = item.manifest
 			local payload = pre_fetched[item.name]
 			draw(i, payload and path.basename(payload) or (m.name .. "-" .. m.version))
@@ -818,8 +893,9 @@ local function run_install(job, flags)
 
 	-- The last archive: the member listing the user asked for. Guarded --
 	-- `todo` is empty when every plan item was already provided and nothing
-	-- was --force'd, and todo[0] would be nil.
-	if total > 0 then
+	-- was --force'd, and todo[0] would be nil; a target the pipeliner
+	-- already staged (it never stages the target) is skipped too.
+	if total > 0 and not staged[todo[total].name] then
 		local last = todo[total]
 		local m = last.manifest
 		local payload = pre_fetched[last.name]
@@ -1976,7 +2052,8 @@ function actions.transcend(flags)
 	end
 
 	if #fetch_items > 0 then
-		local dl_results = fetch.get_parallel(fetch_items)
+		-- Same payload concurrency rule as -Provide: fewer, fatter streams.
+		local dl_results = fetch.get_parallel(fetch_items, { max_jobs = 4 })
 		for i, result in ipairs(dl_results) do
 			local item_name = fetch_items[i]._name
 			if result.err then

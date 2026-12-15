@@ -157,14 +157,29 @@ end
 
 -- One batch progress line: `[=====----- /] name  done/total`. Shared by the
 -- parallel batch and the streaming prefetch so both read identically.
+-- batch_row_open tracks whether the last draw left a newline-less line, so
+-- settle_row() can end it before caller output lands on it.
+local batch_row_open = false
 local function draw_batch(done, total, last_name)
   local pct = math.floor(100 * done / math.max(total, 1))
   local filled = math.floor(BAR_WIDTH * math.min(pct, 100) / 100)
   local empty = BAR_WIDTH - filled
   spin_idx = (spin_idx % #SPIN_FRAMES) + 1
-  io.write(("\r\27[K  [" .. string.rep("=", filled) .. "%s" .. string.rep(" ", empty)
-    .. "] %s  %d/%d"):format(SPIN_FRAMES[spin_idx], last_name, done, total))
+  io.write(("\r\27[K  [" .. string.rep("=", filled) .. SPIN_FRAMES[spin_idx] .. string.rep(" ", empty)
+    .. "] %s  %d/%d"):format(last_name, done, total))
   io.flush()
+  batch_row_open = true
+end
+
+-- End an open batch progress line so caller output (a staged package's
+-- step lines) lands on a clean line; the next tick repaints the bar below
+-- it. No-op when no line is open, so piped output never gains a newline.
+function fetch.settle_row()
+  if batch_row_open then
+    io.write("\n")
+    io.flush()
+    batch_row_open = false
+  end
 end
 
 -- Slow-download taunts. make_slow_ticker(after, every, active, list) returns
@@ -198,6 +213,16 @@ local function make_slow_ticker(after, every, active, list)
 end
 -- Exposed for the test suite; not part of the public API.
 fetch._slow_ticker = make_slow_ticker
+
+-- Seconds since boot for wall-clock spans. os.clock is CPU time and the
+-- children (curl) are not in it; profile.lua reads the same file.
+local function uptime()
+  local f = io.open("/proc/uptime", "r")
+  if not f then return nil end
+  local v = tonumber(f:read("*a"):match("^(%S+)"))
+  f:close()
+  return v
+end
 
 -- Download with a progress bar. Runs curl/wget in the background, monitors
 -- stderr for progress updates, and renders a bar. Falls back to an
@@ -476,7 +501,17 @@ end
 
 -- Download multiple files in parallel. `items` is a list of
 --   { url = string, dest = string, label = string (optional) }
--- Optional `opts`: { label = string } overrides the default progress label.
+-- Optional `opts`:
+--   label        overrides the default progress label
+--   max_jobs     this batch's concurrency (ZETA_FETCH_JOBS still wins)
+--   heavy_first  probe sizes and launch the big transfers first (curl only)
+--   on_complete(item, result): called once per item as it finishes (success
+--     or failure) with { dest = ... } or { err = ... }. It runs inside the
+--     monitor loop: while it works, the other transfers keep running in
+--     their own processes. It may throw; the error propagates out of
+--     get_parallel and the cleanup hooks kill the batch.
+--   on_idle(): called once per monitor tick that produced no completion,
+--     so the caller can interleave its own work with the downloads.
 -- Returns a list of results in the same order:
 --   { dest = string } on success, or { err = string } on failure.
 -- Local/file:// URLs are copied directly (not parallelized).
@@ -494,7 +529,10 @@ function fetch.get_parallel(items, opts)
   end
 
   local remote = {}
+  local remote_by_idx = {}
   local results = {}
+  local pending_local = {}
+  local settled = {}
   local tmp_suffix = "-parallel-" .. tostring(os.time()) .. "-" .. tostring(math.random(10000, 99999))
 
   for i, item in ipairs(items) do
@@ -506,29 +544,87 @@ function fetch.get_parallel(items, opts)
       local src = url:gsub("^file://", "")
       local ok, err = fetch.copy(src, dest)
       results[i] = ok and { dest = dest } or { err = err }
+      -- Callbacks wait for the first monitor tick: staging here would
+      -- delay the batch script's launch.
+      if opts.on_complete then
+        pending_local[#pending_local + 1] = { i, results[i] }
+      end
     else
       -- A cached payload gets a stable .part name so an interrupted 800 MB
       -- transfer can be resumed; anything else keeps a per-run name, so a
       -- stale partial can never be stitched into a manifest that changed.
       local tmp = resumable(dest) and (dest .. ".part") or (dest .. tmp_suffix)
-      remote[#remote + 1] = { url = url, dest = dest, tmp = tmp, idx = i, label = item.label }
+      local r = { url = url, dest = dest, tmp = tmp, idx = i, label = item.label }
+      remote[#remote + 1] = r
+      remote_by_idx[i] = r
       results[i] = { pending = true }
     end
   end
 
+  -- Deliver local-copy completions. Deferred to here (all-local batch) or
+  -- the first monitor tick, so a copy never delays the script launch.
+  local function flush_local()
+    if not opts.on_complete or #pending_local == 0 then return false end
+    local batch = pending_local
+    pending_local = {}
+    for _, p in ipairs(batch) do
+      opts.on_complete(items[p[1]], p[2])
+    end
+    return true
+  end
+
   if #remote == 0 then
+    flush_local()
     return results
+  end
+
+  -- Heaviest-first launch order (curl only): ordering changes which
+  -- transfer starts first, not which files land, so the idx-keyed
+  -- bookkeeping below is untouched. Sizes come from a parallel HEAD
+  -- probe (one RTT, last content-length wins across redirects); a
+  -- failed probe sorts that item last (size -1). Header parsing rather
+  -- than curl's -w: not every curl exposes a content-length variable.
+  if opts.heavy_first and dl == "curl" and #remote > 1 then
+    local probe = {}
+    for _, r in ipairs(remote) do
+      probe[#probe + 1] = "( size=$(curl -sIL --connect-timeout 10 --max-time 20 "
+        .. path.quote(r.url)
+        .. " | tr -d '\\r' | awk 'tolower($1)==\"content-length:\"{n=$2} END{print n+0}'); "
+        .. "echo " .. r.idx .. " ${size:--1} ) &"
+    end
+    probe[#probe + 1] = "wait"
+    local sizes = {}
+    local f = path.popen(path.shell .. " -c " .. path.quote(table.concat(probe, "\n")))
+    if f then
+      for line in f:lines() do
+        local idx, sz = line:match("^(%d+)%s+(-?%d+)")
+        if idx then sizes[tonumber(idx)] = tonumber(sz) end
+      end
+      f:close()
+    end
+    table.sort(remote, function(a, b)
+      local sa, sb = sizes[a.idx] or -1, sizes[b.idx] or -1
+      if sa ~= sb then return sa > sb end
+      return a.idx < b.idx
+    end)
   end
 
   local progress_file = "/tmp/zeta-progress-" .. tmp_suffix
   local done_file = "/tmp/zeta-done-" .. tmp_suffix
   local rc_file = "/tmp/zeta-rc-" .. tmp_suffix
+  local stats_file = "/tmp/zeta-stats-" .. tmp_suffix
 
   -- Bounded fan-out. A huge transaction used to fork every curl/wget of the
   -- batch at once -- on -Transcend that is one process, socket and stalled
   -- connection per installed package, and the peak is exactly where a big
-  -- run used to fall over. ZETA_FETCH_JOBS overrides the default.
-  local max_jobs = tonumber(os.getenv("ZETA_FETCH_JOBS") or "") or 8
+  -- run used to fall over.
+  -- Precedence: ZETA_FETCH_JOBS (user override) > per-call opts.max_jobs >
+  -- default 8. Payload batches pass a lower opts.max_jobs: measured against
+  -- GitHub, parallel streams to one host do not raise aggregate throughput,
+  -- so splitting the link 8 ways just starves the big tarball.
+  local max_jobs = tonumber(os.getenv("ZETA_FETCH_JOBS") or "")
+    or opts.max_jobs or 8
+  if max_jobs < 1 then max_jobs = 1 end
 
   local script_lines = {
     "#!" .. path.shell,
@@ -536,8 +632,10 @@ function fetch.get_parallel(items, opts)
     "fail=0",
     "progress=" .. path.quote(progress_file),
     "done=" .. path.quote(done_file),
+    "stats=" .. path.quote(stats_file),
     "> \"$progress\"",
     "> \"$done\"",
+    "> \"$stats\"",
     "launched=0",
   }
 
@@ -551,9 +649,17 @@ function fetch.get_parallel(items, opts)
   for _, r in ipairs(remote) do
     local dl_cmd
     if dl == "curl" then
+      -- -w writes to stdout, which the >> redirect sends to the stats
+      -- file; the body still lands in -o and errors still go to stderr
+      -- (-sS). wget has no -w equivalent, so stats are curl-only.
       dl_cmd = "curl -L --fail --show-error -sS " .. CURL_FLAGS .. " "
         .. resume_flag(r.tmp, "-C - ")
-        .. "-o " .. path.quote(r.tmp) .. " " .. path.quote(r.url)
+        .. "-o " .. path.quote(r.tmp)
+        .. " -w 'idx=" .. r.idx
+        .. " code=%{http_code} size=%{size_download}"
+        .. " speed=%{speed_download} time=%{time_total}\\n'"
+        .. " >> \"$stats\" "
+        .. path.quote(r.url)
     else
       -- No -c here: wget's continue flag is not reliable with -O, so only
       -- curl resumes. wget still gets the timeout/retry/stall bounds.
@@ -566,10 +672,11 @@ function fetch.get_parallel(items, opts)
     script_lines[#script_lines + 1] = "while [ $(( launched - $(wc -l < \"$done\") )) -ge "
       .. max_jobs .. " ]; do sleep 0.1; done"
     -- The done-append sits inside the same subshell as the transfer so it
-    -- always runs; progress stays success-only (results are decided from
-    -- it below).
+    -- always runs; it carries the index (not a dot) so a failure maps back
+    -- to its item, while progress stays success-only. The slot gate above
+    -- only counts lines, so the content change does not affect it.
     script_lines[#script_lines + 1] = "( " .. dl_cmd .. " && echo " .. r.idx
-      .. " >> \"$progress\"; echo . >> \"$done\" ) &"
+      .. " >> \"$progress\"; echo " .. r.idx .. " >> \"$done\" ) &"
     script_lines[#script_lines + 1] = "PID_" .. r.idx .. "=$!"
     script_lines[#script_lines + 1] = "launched=$((launched + 1))"
   end
@@ -592,6 +699,7 @@ function fetch.get_parallel(items, opts)
   -- Run it through the shell rather than chmod +x + execute: one fork fewer
   -- per batch, and no dependency on the script's exec bit.
   local run_cmd = path.shell .. " " .. path.quote(script_path)
+  local t0 = uptime()
 
   -- Registered on both paths: an interrupted run must not strand the
   -- script/progress/rc files in /tmp. Killing the job tree is the tty path's
@@ -601,8 +709,62 @@ function fetch.get_parallel(items, opts)
     os.remove(progress_file)
     os.remove(done_file)
     os.remove(rc_file)
+    os.remove(stats_file)
   end
   path.on_cleanup(scratch_cleanup)
+
+  -- Deliver finished transfers to opts.on_complete as they land. The done
+  -- file is read BEFORE the progress file on purpose: a success writes
+  -- progress first and done second from the same subshell, so once done
+  -- shows an index the progress read that follows is authoritative. An
+  -- index in done but not in progress is a failure.
+  local function drain()
+    if not opts.on_complete then return false end
+    local done_set, prog_set = {}, {}
+    local f = io.open(done_file, "r")
+    if f then
+      for line in f:lines() do
+        local idx = tonumber(line)
+        if idx then done_set[idx] = true end
+      end
+      f:close()
+    end
+    f = io.open(progress_file, "r")
+    if f then
+      for line in f:lines() do
+        local idx = tonumber(line)
+        if idx then prog_set[idx] = true end
+      end
+      f:close()
+    end
+    local had = false
+    for idx in pairs(prog_set) do
+      if not settled[idx] and remote_by_idx[idx] then
+        settled[idx] = true
+        had = true
+        local r = remote_by_idx[idx]
+        local renamed, ren_err = os.rename(r.tmp, r.dest)
+        if renamed then
+          results[idx] = { dest = r.dest }
+        else
+          if not resumable(r.dest) then os.remove(r.tmp) end
+          results[idx] = { err = ren_err or ("could not store download: %s"):format(r.url) }
+        end
+        opts.on_complete(items[idx], results[idx])
+      end
+    end
+    for idx in pairs(done_set) do
+      if not prog_set[idx] and not settled[idx] and remote_by_idx[idx] then
+        settled[idx] = true
+        had = true
+        local r = remote_by_idx[idx]
+        if not resumable(r.dest) then os.remove(r.tmp) end
+        results[idx] = { err = ("download failed: %s"):format(r.url) }
+        opts.on_complete(items[idx], results[idx])
+      end
+    end
+    return had
+  end
 
   -- Progress display
   local completed = 0
@@ -612,32 +774,47 @@ function fetch.get_parallel(items, opts)
   local last_name = ""
   local pid, parallel_cleanup
 
-  if use_spinner then
+  local hooks = opts.on_complete or opts.on_idle
+  local function start_monitor()
     pid = path.spawn_bg(run_cmd, "/tmp/zeta-pid" .. tmp_suffix)
-
     -- Ctrl+C has to take the download *and* everything it spawned with it.
     parallel_cleanup = function()
       path.kill_tree(pid)
       pid = nil
     end
     path.on_cleanup(parallel_cleanup)
+  end
 
+  if use_spinner then
+    start_monitor()
     -- Print the header line once.
     io.write("  " .. progress_label:format(total) .. "...\n")
     io.flush()
+  elseif hooks then
+    -- Same background monitor as the TTY path at a coarser tick: the
+    -- caller needs completion events and the blocking wait below would
+    -- never deliver them. 0.5s keeps the kill -0 + sleep fork pair at
+    -- four per second instead of forty (see the note on the blocking
+    -- path below).
+    start_monitor()
   else
-    -- Nothing to draw, so no background job and no polling loop: one blocking
-    -- wait instead of a `kill -0` + `sleep` pair forked twice per tick, and no
-    -- up-to-100ms tail latency on every batch.
+    -- Nothing to draw and no events to deliver: one blocking wait, no
+    -- poll loop, no per-tick forks.
     path.run_interruptible(run_cmd)
   end
 
   local slow_tick = make_slow_ticker(SLOW_AFTER, SLOW_EVERY,
     use_spinner and quotes.is_enabled(), quotes.slowdownload)
+  local poll_interval = (hooks and not use_spinner) and 0.5 or 0.05
 
   -- path.alive/path.sleep instead of path.run(os.execute): system(3) blocks
   -- SIGINT, which is exactly where Ctrl+C used to be swallowed.
   while pid and path.alive(pid) do
+    -- Completions first: on_complete may stage a package, which takes a
+    -- while; the draws below repaint the bar on the tick after it.
+    local worked = flush_local()
+    if opts.on_complete then worked = drain() or worked end
+
     -- Count completed downloads and find the newest completion.
     local f = io.open(progress_file, "r")
     if f then
@@ -664,10 +841,20 @@ function fetch.get_parallel(items, opts)
     local q = slow_tick()
     if q then
       io.write("\n")
+      batch_row_open = false
       log.detail(q)
     end
-    path.sleep(0.05)
+    -- One queued (already-cached) package per idle tick: extraction
+    -- interleaves with the downloads without blocking their monitor.
+    if opts.on_idle and not worked then
+      opts.on_idle()
+    end
+    path.sleep(poll_interval)
   end
+  -- The script can exit between two ticks: deliver whatever is left.
+  flush_local()
+  if opts.on_complete then drain() end
+  local t1 = uptime()
 
   if parallel_cleanup then path.remove_cleanup(parallel_cleanup) end
   path.remove_cleanup(scratch_cleanup)
@@ -692,8 +879,40 @@ function fetch.get_parallel(items, opts)
     local filled = BAR_WIDTH
     io.write(("\r\27[K  [" .. string.rep("=", filled) .. "] %s  %d/%d\n"):format(last_name, completed, total))
     io.flush()
+    batch_row_open = false
   else
     log.step(progress_label:format(total) .. "... [" .. completed .. "/" .. total .. "]")
+  end
+
+  -- Verbose: per-transfer speeds from the curl -w lines, slowest first,
+  -- plus the batch aggregate (total bytes / wall time). This is the
+  -- number to compare across ZETA_FETCH_JOBS settings.
+  if config.get().verbose then
+    local sf = io.open(stats_file, "r")
+    if sf then
+      local rows, total_bytes = {}, 0
+      for line in sf:lines() do
+        local idx, size, speed = line:match("^idx=(%d+) code=%S+ size=(%d+) speed=(%S+)")
+        idx, size, speed = tonumber(idx), tonumber(size), tonumber(speed)
+        if idx and size and speed then
+          rows[#rows + 1] = { idx = idx, size = size, speed = speed }
+          total_bytes = total_bytes + size
+        end
+      end
+      sf:close()
+      if #rows > 0 then
+        local wall = (t0 and t1) and (t1 - t0) or 0
+        log.detail(("fetch: %d transfer(s), %.1f MB in %.1fs (%.2f MB/s aggregate)"):format(
+          #rows, total_bytes / 1048576, wall, wall > 0 and total_bytes / 1048576 / wall or 0))
+        table.sort(rows, function(a, b) return a.speed < b.speed end)
+        for i = 1, math.min(3, #rows) do
+          local r = rows[i]
+          log.detail(("  slowest: %s  %.2f MB/s  %.1f MB"):format(
+            (remote[r.idx] and remote[r.idx].label) or ("#" .. r.idx),
+            r.speed / 1048576, r.size / 1048576))
+        end
+      end
+    end
   end
 
   -- Cleanup
@@ -701,14 +920,18 @@ function fetch.get_parallel(items, opts)
   os.remove(progress_file)
   os.remove(done_file)
   os.remove(rc_file)
+  os.remove(stats_file)
 
   -- Decide per item from the script's own completion file: it records a
   -- transfer only when that transfer exited 0. So a file that succeeded is
   -- kept even when a sibling failed, an interrupted payload keeps its partial
   -- on disk for the next run to resume, and only a transfer that never
-  -- completed is reported as an error.
+  -- completed is reported as an error. drain() already decided (and
+  -- renamed) every item it delivered a callback for.
   for _, r in ipairs(remote) do
-    if seen[r.idx] then
+    if settled[r.idx] then
+      -- already decided when it completed
+    elseif seen[r.idx] then
       local renamed, ren_err = os.rename(r.tmp, r.dest)
       if renamed then
         results[r.idx] = { dest = r.dest }
