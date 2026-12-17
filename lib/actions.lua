@@ -118,7 +118,15 @@ Configuration:
       -- (glibc, ncurses, bash, gcc, openssl, ...), so copy those names
       -- first if you want to extend it rather than swap it out.
       do_not_solve = { "glibc", "ncurses" },
+      -- Repository gate, both default to false. Set to true to stop ZETA
+      -- refusing that kind of construct on every -Provide.
+      hunfree = false,     -- heavy/proprietary constructs from zeta-providence
+      thirdparty = false,  -- constructs from repositories outside the trusted four
     }
+
+  Trusted repositories: zeta-index, zeta-constructs, zeta-providence, zeta-nemesis.
+  A payload from anywhere else is refused until thirdparty = true, and a
+  zeta-providence payload is refused until hunfree = true.
 
 Installed state is tracked in three registries under /var/db/zeta:
   packages/<name>      every construct you installed explicitly
@@ -137,6 +145,8 @@ Environment:
   ZETA_VERBOSE         Verbose output (1 or true to enable)          (default: false)
   ZETA_RESERVE         Isolated construct store location               (default: $ZETA_ROOT/zeta/reserve)
   ZETA_JOBS            Constructs provided at the same time (or "nproc")  (default: 2)
+  ZETA_HUNFREE         Allow heavy/proprietary zeta-providence payloads   (default: false)
+  ZETA_THIRDPARTY      Allow payloads from untrusted repositories         (default: false)
   ZETA_FETCH_JOBS      Concurrent downloads in one fetch batch        (default: 4 payloads, 8 manifests)
 
 Construct format (one package.lua per construct, returning a table):
@@ -394,9 +404,41 @@ end
 -- Resolve phase: everything up to (but excluding) the plan listing and the
 -- confirmation. Returns a job table, or nil plus a message the caller prints
 -- when resolution failed.
+
+-- Repository gate. Every construct in the plan is checked, not just the
+-- target: a dependency is downloaded and installed exactly like the target, so
+-- it has to clear the same bar. Two switches, both read from the config file:
+--   hunfree     accepts zeta-providence (heavy and proprietary payloads)
+--   thirdparty  accepts any repository outside repo.TRUSTED_REPOS
+-- The first construct that fails prints its refusal (log.warn, so it carries
+-- the warn bullet and quote) and stops the run; a flag set to true suppresses
+-- the message entirely. Returns true when the plan may be provided.
+local function gate_plan(plan, action)
+	local cfg = config.get()
+	for _, item in ipairs(plan) do
+		local m = item.manifest
+		local label = repo.origin_label(m and m.url)
+		if label == "zeta-providence" and not cfg.hunfree then
+			log.warn(("Refusing to -%s as this construct (%s-%s) comes from %s, this means that it is either very heavy, or proprietary software, to suppress this warning, please set the \"hunfree\" variable to \"true\" in your ZETA configuration or nacelle."):format(
+				action, item.name, m.version, label))
+			return false
+		end
+		if label and not repo.is_trusted(label) and not cfg.thirdparty then
+			log.warn(("refusing to -%s as the construct you are attempting to %s (%s-%s) comes from a third party repository ZETA does not acknowledge, for the safety and coherency of your system, it is recommended to use the official repositories instead of third party repositories, by trusting third party repositories, you acknowledge the fact that your system may be more sensitive to malware, and that Haliade maintenance will not be held responsible or accountable for any issues within any construct or anything caused by the construct coming from this (or any) third party repositories, if you wish to proceed with installing this package, set the \"thirdparty\" variable to \"true\" in your ZETA configuration or nacelle.\n%s"):format(
+				action, action, item.name, m.version,
+				log.paint("red", "!! YOU HAVE BEEN WARNED. !!")))
+			return false
+		end
+	end
+	return true
+end
+
 local function resolve_install(name, flags, opts)
 	profile.mark("resolve")
 	local source = opts.source
+	-- The command that asked for this job, so the gate can name it back to the
+	-- user (-provide, -reprovide, -solve, -localprovide).
+	local action = opts.action or "provide"
 	local base = config.get().local_packages
 	local isolate = flags.isolate == true
 	local solve = flags.solve == true
@@ -581,16 +623,19 @@ local function resolve_install(name, flags, opts)
 			plan = {}, target_manifest = target_manifest }
 	end
 
-	-- Identify which repo the target package belongs to by inspecting the
-	-- manifest URL. The repo name lives in the path between the host and the
-	-- packages/ prefix: .../zeta-<kind>/.../<name>/package.lua
+	-- Which artifact repository the target's payload lives in: the listing
+	-- header shows it, the gate below decides whether the plan may be provided
+	-- at all. nil means a local payload or a metapackage -- nothing to vouch
+	-- for, nothing to warn about.
 	local origin
 	if target_manifest and target_manifest.url then
-		local repo_name = target_manifest.url:match("zeta%-([^/]+)")
-		if repo_name then
-			origin = "zeta-" .. repo_name
-			log.step("Core construct found at: " .. origin)
-		end
+		origin = repo.origin_label(target_manifest.url)
+	end
+
+	-- Refuse before anything is listed, fetched or installed. The gate prints
+	-- its own warning, so this path returns with no message to echo.
+	if not gate_plan(plan, action) then
+		return nil
 	end
 
 	-- Isolated install: the store path is derived from the target's version.
@@ -991,9 +1036,11 @@ end
 local function install_batch(entries, flags)
 	local jobs = {}
 	for _, e in ipairs(entries) do
-		local job, err = resolve_install(e.name, flags, { source = e.source })
+		local job, err = resolve_install(e.name, flags, { source = e.source, action = e.action })
 		if not job then
-			log.error(err)
+			-- A gated plan already printed its own refusal (nil, no message);
+			-- a resolution failure comes back with a message to echo as an error.
+			if err then log.error(err) end
 			return 1
 		end
 		if #job.plan > 0 then
@@ -1048,7 +1095,7 @@ end
 -- exact listing, prompt and receipt while a command given several names asks
 -- once for all of them.
 function actions._install(name, flags, opts)
-	return install_batch({ { name = name, source = opts.source } }, flags)
+	return install_batch({ { name = name, source = opts.source, action = opts.action } }, flags)
 end
 
 -- Shown when a normal (non-isolated) install targets a package that only
@@ -1085,7 +1132,7 @@ function actions.provide(names, flags)
 				local m = flags.isolate and db.isolated_meta(name) or db.get(name)
 				log.warn(("%s-%s has already been provided -- use -ReProvide instead, maybe you wanted to check if it was?"):format(name, m and m.version or "?"))
 			else
-				entries[#entries + 1] = { name = name, source = "remote" }
+				entries[#entries + 1] = { name = name, source = "remote", action = "provide" }
 			end
 		end
 	end
@@ -1106,7 +1153,7 @@ function actions.reprovide(names, flags)
 		if not flags.isolate and not flags.force and db.isolated(name) then
 			log.warn(ISOLATED_CONFLICT_MSG)
 		else
-			entries[#entries + 1] = { name = name, source = "remote" }
+			entries[#entries + 1] = { name = name, source = "remote", action = "reprovide" }
 		end
 	end
 	return install_batch(entries, iflags)
@@ -1157,7 +1204,7 @@ function actions.solve(names, flags)
 			log.error(("%s is on the do-not-solve list; replacing it under a running system destabilises every linked process (use -ReProvide %s if you really mean to)"):format(name, name))
 			return 1
 		end
-		entries[#entries + 1] = { name = name, source = "remote" }
+		entries[#entries + 1] = { name = name, source = "remote", action = "solve" }
 	end
 	return install_batch(entries, iflags)
 end
@@ -1183,7 +1230,7 @@ function actions.localprovide(names, flags)
 				local m = flags.isolate and db.isolated_meta(name) or db.get(name)
 				log.warn(("%s-%s has already been provided, you should -ReProvide instead, maybe you just wanted to check if it was?"):format(name, m and m.version or "?"))
 			else
-				entries[#entries + 1] = { name = name, source = "local" }
+				entries[#entries + 1] = { name = name, source = "local", action = "localprovide" }
 			end
 		end
 	end

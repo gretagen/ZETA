@@ -12,6 +12,12 @@
 -- (single URL, kept so existing setups keep working), a `repos = { ... }`
 -- table in the config file, or a single `repo = "..."` string there.
 -- Defaults to the single zeta-index repository.
+--
+-- `hunfree` and `thirdparty` are the two repository-gate switches: hunfree
+-- accepts heavy/proprietary constructs from zeta-providence, thirdparty
+-- accepts constructs from any repository outside the trusted four (see
+-- repo.TRUSTED_REPOS). Both default to false, so a fresh install refuses
+-- both until the config file says otherwise.
 
 local config = {}
 
@@ -278,6 +284,12 @@ function config.load(script_dir)
       (getenv("ZETA_QUOTES") == "false" or getenv("ZETA_QUOTES") == "0")
       or (cfg_file and cfg_file.quotes == false)
     ),
+    hunfree = (getenv("ZETA_HUNFREE") == "true" or getenv("ZETA_HUNFREE") == "1")
+              or (cfg_file and cfg_file.hunfree == true)
+              or false,
+    thirdparty = (getenv("ZETA_THIRDPARTY") == "true" or getenv("ZETA_THIRDPARTY") == "1")
+              or (cfg_file and cfg_file.thirdparty == true)
+              or false,
   }
   return _cfg
 end
