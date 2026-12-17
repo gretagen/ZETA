@@ -4,7 +4,8 @@
 -- (-Provide, -LocalProvide, -ReProvide, -Solve, -Delete, -List, -Localize,
 -- -Help). Match is case-insensitive so -provide and -PROVIDE also work. Flags
 -- start with a double dash (--pass, --force, --detail,
--- --silence, --jobs, --help).
+-- --silence, --jobs, --help, --isolate, --allow-heavy-and-proprietaryslop,
+-- --trust-thirdparty).
 -- Install/delete commands accept one or more construct names.
 
 local cli = {}
@@ -63,12 +64,12 @@ local LIST_CANON = {
 }
 local LIST_NAMES = "constructs, depends, isolated, all"
 
--- Returns { command = <string>, args = {..}, flags = { pass, force, detail, silence, no_quote, isolate, jobs, dir, files_path, version } }.
+-- Returns { command = <string>, args = {..}, flags = { pass, force, detail, silence, no_quote, isolate, allow_heavy, trust_thirdparty, jobs, dir, files_path, version } }.
 -- Returns nil, errmsg on any parse problem.
 function cli.parse(args)
   local cmd
   local pos = {}
-  local flags = { pass = false, force = false, detail = false, silence = false, no_quote = false, isolate = false, jobs = nil }
+  local flags = { pass = false, force = false, detail = false, silence = false, no_quote = false, isolate = false, allow_heavy = false, trust_thirdparty = false, jobs = nil }
 
   local i = 1
   while i <= #args do
@@ -91,6 +92,13 @@ function cli.parse(args)
         flags.no_quote = true
       elseif key == "isolate" then
         flags.isolate = true
+      elseif key == "allow-heavy-and-proprietaryslop" then
+        -- One-shot bypass of the hunfree gate for this run only; the
+        -- permanent switch stays `hunfree = true` in the configuration.
+        flags.allow_heavy = true
+      elseif key == "trust-thirdparty" then
+        -- Same, for the third-party repository gate.
+        flags.trust_thirdparty = true
       elseif key == "jobs" then
         -- Accepts --jobs=N and --jobs N alike.
         if val == "" then

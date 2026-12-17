@@ -86,6 +86,16 @@ Flags:
   --pass                  Proceed immediately with an action
   --force                 Force an operation
 
+  --allow-heavy-and-proprietaryslop
+                          Provide heavy/proprietary constructs from
+                          zeta-providence this run only. Clears the hunfree
+                          gate for one transaction; `hunfree = true` in the
+                          configuration is the permanent switch. (I know the flag is long, it's to annoy you)
+  --trust-thirdparty      Provide constructs from repositories outside the
+                          trusted four this run only. Clears the third-party
+                          gate for one transaction; `thirdparty = true` in the
+                          configuration makes this obsolete.
+
   --silence               Suppress tar extraction file listings
   --isolate               With -Provide/-ReProvide/-LocalProvide: install into a
                           self-contained store at <root>/zeta/reserve/<pkg>-<version>
@@ -114,21 +124,12 @@ Configuration:
       verbose = false,
       quotes = false,
       jobs = nproc, -- every core (or a plain number)
-      -- Constructs -Solve never reinstalls. REPLACES the built-in list
-      -- (glibc, ncurses, bash, gcc, openssl, ...), so copy those names
-      -- first if you want to extend it rather than swap it out.
-      do_not_solve = { "glibc", "ncurses" },
-      -- Repository gate, both default to false. Set to true to stop ZETA
-      -- refusing that kind of construct on every -Provide.
+      do_not_solve = { "glibc", "ncurses" }, -- things to not solve
       hunfree = false,     -- heavy/proprietary constructs from zeta-providence
       thirdparty = false,  -- constructs from repositories outside the trusted four
     }
 
-  Trusted repositories: zeta-index, zeta-constructs, zeta-providence, zeta-nemesis.
-  A payload from anywhere else is refused until thirdparty = true, and a
-  zeta-providence payload is refused until hunfree = true.
-
-Installed state is tracked in three registries under /var/db/zeta:
+Installed state is tracked in three registries in /var/db/zeta:
   packages/<name>      every construct you installed explicitly
   dependencies/<name>  constructs pulled in automatically as dependents
   isolated/<name>      constructs installed with --isolate (meta carries reserve_root)
@@ -251,9 +252,9 @@ end
 local function plan_kind(item, target)
 	local cur = db.kind(item)
 	if item == target then
-		return (cur == "dependency") and "dependency" or "package"
+		return (cur == "dependent") and "dependent" or "package"
 	end
-	return (cur == "package") and "package" or "dependency"
+	return (cur == "package") and "package" or "dependent"
 end
 
 -- The pre-target extract row: one line that rewrites in place while every
@@ -410,22 +411,27 @@ end
 -- it has to clear the same bar. Two switches, both read from the config file:
 --   hunfree     accepts zeta-providence (heavy and proprietary payloads)
 --   thirdparty  accepts any repository outside repo.TRUSTED_REPOS
+-- Each has a one-shot counterpart on the command line
+-- (--allow-heavy-and-proprietaryslop, --trust-thirdparty) that clears the
+-- gate for this transaction only; the config file stays the way to switch a
+-- machine off permanently. Either being set means the branch does not run at
+-- all, so a bypass prints nothing.
 -- The first construct that fails prints its refusal (log.warn, so it carries
 -- the warn bullet and quote) and stops the run; a flag set to true suppresses
 -- the message entirely. Returns true when the plan may be provided.
-local function gate_plan(plan, action)
+local function gate_plan(plan, action, flags)
 	local cfg = config.get()
 	for _, item in ipairs(plan) do
 		local m = item.manifest
 		local label = repo.origin_label(m and m.url)
-		if label == "zeta-providence" and not cfg.hunfree then
-			log.warn(("Refusing to -%s as this construct (%s-%s) comes from %s, this means that it is either very heavy, or proprietary software, to suppress this warning, please set the \"hunfree\" variable to \"true\" in your ZETA configuration or nacelle."):format(
+		if label == "zeta-providence" and not cfg.hunfree and not flags.allow_heavy then
+			log.warn(("the construct %s-%s is hunfree, hunfree constructs come from %s, which means it is either very heavy, or proprietary software. To suppress this warning and proceed with whatever action you were trying to do, please set the \"hunfree\" variable to \"true\" in your ZETA configuration or nacelle, or pass the --allow-heavy-and-proprietaryslop flag."):format(
 				action, item.name, m.version, label))
 			return false
 		end
-		if label and not repo.is_trusted(label) and not cfg.thirdparty then
-			log.warn(("refusing to -%s as the construct you are attempting to %s (%s-%s) comes from a third party repository ZETA does not acknowledge, for the safety and coherency of your system, it is recommended to use the official repositories instead of third party repositories, by trusting third party repositories, you acknowledge the fact that your system may be more sensitive to malware, and that Haliade maintenance will not be held responsible or accountable for any issues within any construct or anything caused by the construct coming from this (or any) third party repositories, if you wish to proceed with installing this package, set the \"thirdparty\" variable to \"true\" in your ZETA configuration or nacelle.\n%s"):format(
-				action, action, item.name, m.version,
+		if label and not repo.is_trusted(label) and not cfg.thirdparty and not flags.trust_thirdparty then
+			log.warn(("the construct you are attempting to %s (%s-%s) is untrusted, as it comes from a third party repository ZETA does not acknowledge, for the safety and coherency of your system, it is recommended to use the official repositories instead of third party repositories, by trusting third party repositories, you acknowledge the fact that your system may be more sensitive to malware, and that Haliade maintenance will not be held responsible or accountable for any issues within any construct or anything caused by the construct coming from this (or any) third party repositories, if you wish to utilize this construct, set the \"thirdparty\" variable to \"true\" in your ZETA configuration or nacelle, or use the --trust-thirdparty flag.\n%s"):format(
+				action, action, item.name, m.version, 
 				log.paint("red", "!! YOU HAVE BEEN WARNED. !!")))
 			return false
 		end
@@ -634,7 +640,7 @@ local function resolve_install(name, flags, opts)
 
 	-- Refuse before anything is listed, fetched or installed. The gate prints
 	-- its own warning, so this path returns with no message to echo.
-	if not gate_plan(plan, action) then
+	if not gate_plan(plan, action, flags) then
 		return nil
 	end
 
@@ -1142,7 +1148,8 @@ end
 function actions.reprovide(names, flags)
 	-- -ReProvide always reinstalls, so force is set for the whole batch
 	-- (the per-name checks below still read the caller's flags).
-	local iflags = { pass = flags.pass, force = true, isolate = flags.isolate }
+	local iflags = { pass = flags.pass, force = true, isolate = flags.isolate,
+		allow_heavy = flags.allow_heavy, trust_thirdparty = flags.trust_thirdparty }
 	local entries = {}
 	for _, raw in ipairs(names) do
 		local name = path.sanitize_name(raw)
@@ -1166,7 +1173,8 @@ function actions.solve(names, flags)
 	local isolate = flags.isolate == true
 	-- A repair reinstalls what it walks over: force for the whole batch, and
 	-- solve marks the direct-dependencies-only plan.
-	local iflags = { pass = flags.pass, force = true, isolate = isolate, solve = true }
+	local iflags = { pass = flags.pass, force = true, isolate = isolate, solve = true,
+		allow_heavy = flags.allow_heavy, trust_thirdparty = flags.trust_thirdparty }
 	local entries = {}
 	for _, raw in ipairs(names) do
 		local name = path.sanitize_name(raw)
