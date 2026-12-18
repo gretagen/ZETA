@@ -150,6 +150,28 @@ suite:test("symlinks overwrite an existing file behind a usr-merge symlink", fun
   -- commit deletes the old entry before linking.
 end)
 
+suite:test("a stale directory is replaced by a packaged symlink", function()
+  local root = fresh()
+  -- Stale real directory where the package ships a symlink (kbd's
+  -- /usr/share/keymaps/ppc -> mac on machines provisioned with a
+  -- dereferenced keymap tree).
+  os.execute("mkdir -p " .. path.quote(root .. "/usr/share/keymaps/ppc"))
+  lib.write(path.join(root, "usr/share/keymaps/ppc/stale.map"), "old")
+
+  local s = path.join(root, "stage")
+  os.execute("mkdir -p " .. path.quote(s .. "/usr/share/keymaps/mac"))
+  lib.write(path.join(s, "usr/share/keymaps/mac/us.map"), "new")
+  os.execute("ln -s mac " .. path.quote(s .. "/usr/share/keymaps/ppc"))
+
+  local owned = commit.apply(s, { pkg_name = "kbd" })
+  lib.assert_true(lib.is_symlink(path.join(root, "usr/share/keymaps/ppc")),
+    "stale directory must be replaced by the packaged symlink")
+  lib.assert_eq(path.readlink(path.join(root, "usr/share/keymaps/ppc")), "mac")
+  lib.assert_false(lib.exists(path.join(root, "usr/share/keymaps/ppc/stale.map")),
+    "stale directory content must not survive at the live path")
+  lib.assert_true(lib.exists(path.join(root, "usr/share/keymaps/mac/us.map")))
+end)
+
 suite:test("library symlinks commit after their target files", function()
   local root = fresh()
   local s = path.join(root, "stage")

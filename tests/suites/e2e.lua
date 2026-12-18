@@ -105,6 +105,21 @@ repo_write("fallback/package.lua",
   "return { name='fallback', version='1.0', summary='origin fallback', url='"
     .. file_url(path.join(PKG, "hello", "hello-1.0.tar.gz")) .. "', sha256='"
     .. string.rep("0", 64) .. "', deps={}, archive={strip=1} }\n")
+
+-- Repository-gate fixtures. Both payloads sit outside every repository ZETA
+-- trusts. Their urls point at loopback port 1, which refuses instantly: the
+-- gate refuses during resolution before anything is fetched, and when a test
+-- opens a gate the download that follows fails fast instead of waiting on a
+-- host that does not exist. Neither name is in the index, so -Localize never
+-- sees them.
+repo_write("heavyone/package.lua",
+  "return { name='heavyone', version='1.0', summary='zeta-providence payload', url='"
+    .. "https://127.0.0.1:1/zeta-providence/heavyone-1.0.tar.gz', sha256='"
+    .. string.rep("0", 64) .. "', deps={}, archive={strip=1} }\n")
+repo_write("stranger/package.lua",
+  "return { name='stranger', version='1.0', summary='third party payload', url='"
+    .. "https://127.0.0.1:1/stranger-1.0.tar.gz', sha256='"
+    .. string.rep("0", 64) .. "', deps={}, archive={strip=1} }\n")
 repo_write("index.lua",
   "return { {name='hello',version='1.0',summary='demo'}, {name='libz',version='1.3.1',summary='lib'}, "
     .. "{name='app',version='1.0',summary='needs hello'}, {name='app2',version='1.0',summary='needs app'}, "
@@ -272,10 +287,55 @@ suite:test("-Provide installs from the remote repository", function()
   local code, out = lib.run_zeta({ "-Provide", "hello", "--pass" }, e)
   lib.assert_eq(code, 0, out)
   lib.assert_contains(out, "provided hello-1.0")
+  -- file:// payloads are not a third party repository, so the gate stays quiet
+  lib.assert_not_contains(out, "third party")
+  lib.assert_not_contains(out, "hunfree")
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
   local db = query_db(e.ZETA_ROOT)
   lib.assert_true(db.is_installed("hello"))
   lib.assert_eq(db.files("hello"), { "usr/bin/hello" })
+end)
+
+suite:test("a zeta-providence payload is refused until hunfree is set", function()
+  local e = fresh_env()
+  local code, out = lib.run_zeta({ "-Provide", "heavyone" }, e)
+  lib.assert_eq(code, 1, out)
+  lib.assert_contains(out, "zeta-providence")
+  lib.assert_contains(out, "hunfree")
+  lib.assert_contains(out, "Refusing to -provide")
+  -- refused during resolve: nothing listed, nothing installed
+  lib.assert_not_contains(out, "will provide")
+  lib.assert_false(query_db(e.ZETA_ROOT).is_installed("heavyone"))
+end)
+
+suite:test("a payload from an unknown repository is refused until thirdparty is set", function()
+  local e = fresh_env()
+  local code, out = lib.run_zeta({ "-Provide", "stranger" }, e)
+  lib.assert_eq(code, 1, out)
+  lib.assert_contains(out, "third party repository")
+  lib.assert_contains(out, "YOU HAVE BEEN WARNED")
+  lib.assert_contains(out, "refusing to -provide")
+  lib.assert_not_contains(out, "will provide")
+  lib.assert_false(query_db(e.ZETA_ROOT).is_installed("stranger"))
+end)
+
+suite:test("hunfree lets a providence payload through without a warning", function()
+  local root = lib.tmpdir("e2e-root")
+  local e = env_over(root, { ZETA_HUNFREE = "true" })
+  local out = select(2, lib.run_zeta({ "-Provide", "heavyone", "--pass" }, e))
+  lib.assert_not_contains(out, "hunfree")
+  lib.assert_not_contains(out, "Refusing")
+  -- past the gate: the listing printed before the (unreachable) fetch
+  lib.assert_contains(out, "will provide heavyone-1.0")
+end)
+
+suite:test("thirdparty lets an unknown repository through without a warning", function()
+  local root = lib.tmpdir("e2e-root")
+  local e = env_over(root, { ZETA_THIRDPARTY = "true" })
+  local out = select(2, lib.run_zeta({ "-Provide", "stranger", "--pass" }, e))
+  lib.assert_not_contains(out, "third party")
+  lib.assert_not_contains(out, "YOU HAVE BEEN WARNED")
+  lib.assert_contains(out, "will provide stranger-1.0")
 end)
 
 suite:test("-Provide prints a phase timings receipt", function()

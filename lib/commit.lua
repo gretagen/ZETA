@@ -350,6 +350,22 @@ function commit.apply(staging, opts)
   local function place_one(e, src, dest)
     ensure_dir(path.dirname(dest))
     if e.type == "symlink" then
+     -- A real directory at dest is stale layout since the manifests says the path is a symlink,
+     -- mv/ln can't replace directories, so we move it into the shadow tree,
+     -- the end of the commit discards it like any replaced entries.
+     if path.run("test -d " .. path.quote(dest) .. " && test ! -L " .. path.quote(dest)) then
+       local sh = pick_shadow()
+       if not sh then
+         error(("destination %q is a directory and no shadow tree is available"):format(dest), 0)
+       end
+       local aside = path.join(sh, e.rel .. ".stale-dir")
+       if not path.run("mv " .. path.quote(dest) .. " " .. path.quote(aside)) then
+         error(("failed to move stale directory %q aside"):format(dest), 0)
+       end
+       log.warn(("moved stale directory %q aside since the construct ships a symlink here"):format(dest))
+     end
+
+     
       -- Swap through a private name + rename(): `mv -T` replaces a
       -- destination symlink *itself* instead of following it into a
       -- symlinked directory, and rename() never exposes a moment where the

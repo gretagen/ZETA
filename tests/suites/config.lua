@@ -191,4 +191,43 @@ suite:test("do_not_solve falls back to the defaults when the key is absent", fun
   config.reset()
 end)
 
+-- hunfree / thirdparty (the repository gate switches)
+
+suite:test("hunfree and thirdparty default to false", function()
+  config.reset()
+  local cfg = config.load(nil)
+  lib.assert_false(cfg.hunfree, "hunfree stays closed without a config entry")
+  lib.assert_false(cfg.thirdparty, "thirdparty stays closed without a config entry")
+  config.reset()
+end)
+
+suite:test("the config file opens both gates", function()
+  local dir = lib.tmpdir("cfg-gates")
+  local file = path.join(dir, "configuration.lua")
+  local h = assert(io.open(file, "wb"))
+  h:write('return { hunfree = true, thirdparty = true }\n')
+  h:close()
+
+  config.reset()
+  config.set_config_file(file)
+  local cfg = config.load(nil)
+
+  lib.assert_true(cfg.hunfree, "config file value is kept")
+  lib.assert_true(cfg.thirdparty, "config file value is kept")
+
+  config.reset()
+end)
+
+suite:test("environment variables override the gate switches", function()
+  config.reset()
+  config.setenv("ZETA_HUNFREE", "true")
+  config.setenv("ZETA_THIRDPARTY", "1")
+  local cfg = config.load(nil)
+
+  lib.assert_true(cfg.hunfree, "ZETA_HUNFREE=true opens hunfree")
+  lib.assert_true(cfg.thirdparty, "ZETA_THIRDPARTY=1 opens thirdparty")
+
+  config.reset()
+end)
+
 return suite
