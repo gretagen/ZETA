@@ -58,6 +58,19 @@ suite:test("flags are recorded", function()
   lib.assert_true(p.flags.force)
 end)
 
+suite:test("repository gate bypass flags are recorded", function()
+  local p = parse({ "-Provide", "steam", "--allow-heavy-and-proprietaryslop", "--trust-thirdparty" })
+  lib.assert_true(p.flags.allow_heavy)
+  lib.assert_true(p.flags.trust_thirdparty)
+
+  -- one without the other, and neither by default
+  lib.assert_true(parse({ "-Provide", "x", "--trust-thirdparty" }).flags.trust_thirdparty)
+  lib.assert_false(parse({ "-Provide", "x", "--trust-thirdparty" }).flags.allow_heavy)
+  local bare = parse({ "-Provide", "x" }).flags
+  lib.assert_false(bare.allow_heavy)
+  lib.assert_false(bare.trust_thirdparty)
+end)
+
 suite:test("flags can appear before the command", function()
   local p = parse({ "--pass", "-Provide", "hello" })
   lib.assert_true(p.flags.pass)
