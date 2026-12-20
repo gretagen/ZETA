@@ -918,48 +918,9 @@ function builder.commit_all(items, opts)
   return true
 end
 
--- install(manifest, opts) -- the one-construct pipeline: stage_one + commit_all
--- with the pool disabled. Batch flows (actions._install / actions.transcend)
--- drive the phases themselves so every payload is verified and staged before
--- the first file is committed; this wrapper is for single-construct callers.
--- opts: { force, source, local_dir, kind, pre_fetched, verified,
---         isolate_root, record, announce }
--- opts.kind is "construct" for an explicit install or "dependent" for an
--- auto-installed entry (see actions.lua); it decides which database
--- registry the entry lands in.
--- opts.pre_fetched is an optional path to an already-downloaded payload;
--- when set, obtain_payload is skipped and the given path is used directly.
--- opts.verified marks a pre_fetched payload as already sha256-verified (the
--- batch flows check everything up front in verify_all).
--- opts.isolate_root is an explicit install root (the /zeta/reserve store for
--- an isolated construct). When set, files commit into that root instead of
--- config.root, and the host linker cache is left alone.
--- opts.record (default true) controls the database write: dependent installs
--- into an isolated store are not registered (the whole store is deleted as a
--- unit when the owning construct is uninstalled).
-function builder.install(manifest, opts)
-  opts = opts or {}
-  local staged = builder.stage_one(manifest, {
-    local_dir = opts.local_dir,
-    payload = opts.pre_fetched,
-    verified = opts.verified,
-  })
-  local ok, err = builder.commit_all({ {
-    manifest = manifest,
-    staged = staged,
-    kind = opts.kind,
-    source = opts.source,
-    isolate_root = opts.isolate_root,
-    record = opts.record,
-    announce = opts.announce,
-  } }, { force = opts.force, jobs = 1 })
-  if not ok then error(tostring(err), 0) end
-  return true
-end
-
 -- test(manifest, opts) -- opts: { local_dir }
 --
--- Runs the same pipeline as install (local payload fetch, sha256 verify,
+-- Runs the same pipeline as a real install (local payload fetch, sha256 verify,
 -- unpack/build/install into a scratch stage) but NEVER commits to the root
 -- and NEVER records in the database. If the manifest declares a `test` hook
 -- it is run against the staged tree; otherwise the check is structural

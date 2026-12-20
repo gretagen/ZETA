@@ -35,10 +35,6 @@ local function simple_stage(root, name)
   return s
 end
 
-local function root_of()
-  return require("config").get().root
-end
-
 suite:test("commits files, symlinks, and dirs", function()
   local root = fresh()
   local s = simple_stage(root, "a")

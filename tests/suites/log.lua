@@ -145,7 +145,7 @@ suite:test("commit: transaction summary line", function()
 end)
 
 suite:test("provided: pipe bullet, green, no quote", function()
-  local out = unpaint(loud(function() log.provided("provided a-1.0") end))
+  local out = unpaint(loud(function() log.prov("provided a-1.0") end))
   lib.assert_eq(out, " | provided a-1.0")
 end)
 

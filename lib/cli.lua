@@ -77,8 +77,6 @@ function cli.parse(args)
         flags.pass = true
       elseif key == "force" then
         flags.force = true
-      elseif key == "detail" then
-        flags.detail = true
       elseif key == "silence" then
         flags.silence = true
         -- Wire immediately at parse time so every entry point (zeta.lua,
@@ -109,10 +107,6 @@ function cli.parse(args)
         flags.jobs = n
       elseif key == "help" then
         cmd = "help"
-      elseif key == "dir" then
-        flags.dir = val ~= "" and val or nil
-      elseif key == "files" then
-        flags.files_path = val ~= "" and val or nil
       elseif key == "version" then
         flags.version = val ~= "" and val or nil
       else

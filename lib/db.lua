@@ -374,7 +374,7 @@ end
 
 function db.get(name)
   if not db.is_installed(name) then return nil end
-  local chunk, err = sandbox.loadfile(db.meta_path(name))
+  local chunk = sandbox.loadfile(db.meta_path(name))
   if not chunk then return nil end
   local ok, m = pcall(chunk)
   if not ok or type(m) ~= "table" then return nil end

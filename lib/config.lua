@@ -16,7 +16,7 @@
 -- `hunfree` and `thirdparty` are the two repository-gate switches: hunfree
 -- accepts heavy/proprietary constructs from zeta-providence, thirdparty
 -- accepts constructs from any repository outside the trusted four (see
--- repo.TRUSTED_REPOS). Both default to false, so a fresh install refuses
+-- repo.is_trusted). Both default to false, so a fresh install refuses
 -- both until the config file says otherwise.
 
 local config = {}

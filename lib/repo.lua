@@ -14,7 +14,7 @@
 -- repository are merged (first name wins) for -Localize, and each entry
 -- carries an optional `origin` label naming the artifact repository.
 --
--- repo.manifest_url/index_url are convenience accessors for the *first*
+-- repo.manifest_url is a convenience accessor for the *first*
 -- configured repository (used to label manifests and to warm the parallel
 -- prefetch); resolution itself always walks the full list.
 
@@ -34,10 +34,6 @@ end
 
 function repo.manifest_url(name)
   return path.join(repo.list()[1], "packages", name, "package.lua")
-end
-
-function repo.index_url()
-  return path.join(repo.list()[1], "packages", "index.lua")
 end
 
 -- Fetch and validate a construct manifest, trying every configured repository
@@ -181,7 +177,6 @@ local TRUSTED_REPOS = {
   ["zeta-providence"] = true,
   ["zeta-nemesis"] = true,
 }
-repo.TRUSTED_REPOS = TRUSTED_REPOS
 
 function repo.is_trusted(label)
   return TRUSTED_REPOS[label] == true

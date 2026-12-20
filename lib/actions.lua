@@ -410,7 +410,7 @@ end
 -- target: a dependency is downloaded and installed exactly like the target, so
 -- it has to clear the same bar. Two switches, both read from the config file:
 --   hunfree     accepts zeta-providence (heavy and proprietary payloads)
---   thirdparty  accepts any repository outside repo.TRUSTED_REPOS
+--   thirdparty  accepts any repository outside repo.is_trusted
 -- Each has a one-shot counterpart on the command line
 -- (--allow-heavy-and-proprietaryslop, --trust-thirdparty) that clears the
 -- gate for this transaction only; the config file stays the way to switch a
@@ -1093,13 +1093,6 @@ local function install_batch(entries, flags)
 	end
 	finish(("(provided %s)"):format(table.concat(provided, ", ")))
 	return 0
-end
-
--- A single name is just a batch of one, so the one-construct flow keeps its
--- exact listing, prompt and receipt while a command given several names asks
--- once for all of them.
-function actions._install(name, flags, opts)
-	return install_batch({ { name = name, source = opts.source, action = opts.action } }, flags)
 end
 
 -- Shown when a normal (non-isolated) install targets a construct that only

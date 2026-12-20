@@ -4,7 +4,6 @@
 local lib = require("lib")
 local db = require("db")
 local path = require("path")
-local config = require("config")
 local suite = lib.new_suite("hooks")
 
 -- path.stat_owner_and_perms

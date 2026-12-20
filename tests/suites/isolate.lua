@@ -162,7 +162,7 @@ suite:test("delete_store refuses paths outside the reserve dir", function()
   lib.assert_false(ok, "must refuse /etc")
   lib.assert_contains(tostring(err), "outside", "error explains the refusal")
 
-  local ok2, err2 = reserve.delete_store(nil)
+  local ok2 = reserve.delete_store(nil)
   lib.assert_false(ok2, "must refuse nil")
 
   local store = path.join(cfg.reserve_dir, "x-1.0")
