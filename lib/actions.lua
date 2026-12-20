@@ -229,7 +229,7 @@ local function check_libraries(files, root)
 		log.warn(("%d Library(ies) aren't unresolved, you may need to report to construct maintenance."):format(#unresolved))
 		print(("unresolved libraries: %s,"):format(table.concat(unresolved, ", ")))
 	else
-		log.ok("All libraries have been resolved.")
+		log.annoyance("All libraries have been resolved.")
 	end
 end
 
@@ -899,8 +899,6 @@ local function run_install(job, flags)
 		local last = todo[total]
 		local m = last.manifest
 		local payload = pre_fetched[last.name]
-		log.step(("Extracting %s... - [ 1/1 ]"):format(
-			payload and path.basename(payload) or (m.name .. "-" .. m.version)))
 		local sok, staged_item = pcall(builder.stage_one, m, {
 			local_dir = m._local_dir,
 			payload = payload,
@@ -1460,7 +1458,7 @@ local function delete_files(files, pkg_name, owner_index)
     if show_progress then
       -- path.join, not the `p` below: that one is scoped to the else-branch
       -- above and would resolve to a global here.
-      io.write(("\r\27[K%s - [ deleted %s | %s entries ] %s"):format(
+      io.write(("\r\27[K%s - deleted %s | %s entries ] %s"):format(
         spinner.next_frame(),
         del_paint("blue", tostring(done)),
         del_paint("cyan", tostring(total)),
@@ -1472,7 +1470,7 @@ local function delete_files(files, pkg_name, owner_index)
   -- Final green count; replaces the live line.
 
   if show_progress then
-    io.write(("\r\27[K%s - [ deleted %s | %s entries ]\n"):format(
+    io.write(("\r\27[K%s - deleted %s | %s entries ]\n"):format(
       spinner.next_frame(),
       del_paint("green", tostring(total)),
       del_paint("cyan", tostring(total))))
@@ -2122,8 +2120,6 @@ function actions.transcend(flags)
 	if total > 0 then
 		local last = plan[total]
 		local payload = pre_fetched[last.name]
-		log.step(("Extracting %s... - [ 1/1 ]"):format(
-			payload and path.basename(payload) or (last.name .. "-" .. last.manifest.version)))
 		local sok, staged_item = pcall(builder.stage_one, last.manifest, {
 			payload = payload,
 			verified = true,

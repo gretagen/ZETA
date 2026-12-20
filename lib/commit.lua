@@ -170,9 +170,9 @@ function commit.counter(done, total, final, rel)
   local g = spinner.next_frame()
   local where = (not final and rel) and (" " .. paint("dim", rel)) or ""
   if final then
-    io.write(("\r\27[K%s - [ provided %s | %s entries ]%s\n"):format(g, n, tot, where))
+    io.write(("\r\27[K%s - provided %s | %s entries ]%s\n"):format(g, n, tot, where))
   else
-    io.write(("\r\27[K%s - [ provided %s | %s entries ]%s"):format(g, n, tot, where))
+    io.write(("\r\27[K%s - provided %s | %s entries ]%s"):format(g, n, tot, where))
   end
   io.flush()
 end
@@ -241,7 +241,7 @@ function commit.apply(staging, opts)
     elseif use_tty and not verbose and total > 0 then
       local n = paint("blue", tostring(done))
       local tot = paint("cyan", tostring(total))
-      io.write(("\r\27[K%s - [ provided %s | %s entries ] %s"):format(
+      io.write(("\r\27[K%s - provided %s | %s entries ] %s"):format(
         spinner.next_frame(), n, tot, paint("dim", path.join(root, e.rel))))
       io.flush()
     end
@@ -525,20 +525,20 @@ function commit.apply(staging, opts)
   if not batch and not verbose and total > 0 and use_tty then
     local n = paint("green", tostring(total))
     local tot = paint("cyan", tostring(total))
-    io.write(("\r\27[K%s - [ provided %s | %s entries ]\n"):format(spinner.next_frame(), n, tot))
+    io.write(("\r\27[K%s - provided %s | %s entries ]\n"):format(spinner.next_frame(), n, tot))
     io.flush()
   end
 
   -- Per-type summary (batch mode: the caller prints one aggregate summary).
   if not batch then
     if file_count > 0 then
-      log.commit(("committed %d files to %s"):format(file_count, root))
+      log.commit((" committed %d files to %s"):format(file_count, root))
     end
     if sym_count > 0 then
-      log.commit(("committed %d symlinks to %s"):format(sym_count, root))
+      log.commit((" committed %d symlinks to %s"):format(sym_count, root))
     end
     if dir_count > 0 then
-      log.commit(("committed %d dirs to %s"):format(dir_count, root))
+      log.commit((" committed %d dirs to %s"):format(dir_count, root))
     end
   end
 
@@ -682,7 +682,7 @@ function commit.run_system_ops(opts)
       ldc_ok = path.run(ldcmd)
     end
     if ldc_ok then
-      log.ok("ld.so.cache updated")
+      log.annoyance("ld.so.cache updated")
     else
       log.warn("ldconfig failed (non-fatal, but libraries may not be found at runtime)")
     end
@@ -697,7 +697,7 @@ function commit.run_system_ops(opts)
     if on_host then
       log.step("Updating desktop database")
       if path.run("update-desktop-database /usr/share/applications") then
-        log.ok("desktop database updated")
+        log.annoyance("desktop database updated")
       else
         log.warn("update-desktop-database failed (non-fatal, menu associations may be stale)")
       end
@@ -706,7 +706,7 @@ function commit.run_system_ops(opts)
       if path.exists(appdir) then
         log.step("Updating desktop database")
         if path.run("update-desktop-database " .. path.quote(appdir)) then
-          log.ok("desktop database updated")
+          log.annoyance("desktop database updated")
         else
           log.warn("update-desktop-database failed (non-fatal, menu associations may be stale)")
         end
@@ -721,7 +721,7 @@ function commit.run_system_ops(opts)
     local compile = "glib-compile-schemas " .. path.quote(schemas_dir)
     log.step("compiling GSettings schemas")
     if path.run(compile) then
-      log.ok("gschemas.compiled generated")
+      log.annoyance("gschemas.compiled generated")
     else
       log.warn("glib-compile-schemas failed (non-fatal)")
     end
@@ -752,7 +752,7 @@ find "$R/usr/etc" -type f 2>/dev/null | while IFS= read -r f; do
   ln -s "${ups}usr/etc/$rel" "$dest" || exit 1
 done]]
     if path.run(mirror) then
-      log.ok("usr/etc configs linked into /etc")
+      log.annoyance("usr/etc configs linked into /etc")
     else
       log.warn("usr/etc mirroring failed (non-fatal, /etc configs may be absent)")
     end

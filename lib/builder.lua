@@ -268,7 +268,7 @@ function builder.fetch_payload(manifest, opts)
     -- new contents), so a stale entry must be discarded and fetched again
     -- instead of surfacing a checksum failure at install time.
     if manifest.sha256 then
-      local vok = checksum.verify(dest, manifest.sha256)
+      local vok = checksum.verify(dest, manifest.sha256, { silent = true })
       if not vok then
         os.remove(dest)
         return { url = resolved, dest = dest }
@@ -398,7 +398,6 @@ function builder.stage_one(manifest, opts)
 
     if manifest.archive then
       -- Declarative binary install: extract straight into the staging root.
-      log.step(("unpacking archive (strip=%d)"):format(manifest.archive.strip))
       local _, extract_err = archive.extract(payload, stage, {
         strip = manifest.archive.strip,
         allow_root_files = manifest.archive.allow_root_files,
@@ -712,7 +711,7 @@ function builder.commit_all(items, opts)
     -- The target (announce = false) is named by the closing block instead.
     if it.announce ~= false then
       around(function()
-        log.ok(("provided %s-%s"):format(it.manifest.name, it.manifest.version))
+        log.prov(("provided %s-%s"):format(it.manifest.name, it.manifest.version))
       end)
     end
   end
@@ -826,13 +825,13 @@ function builder.commit_all(items, opts)
     draw(true)
   end
   if counts.files > 0 then
-    log.commit(("committed %d files to %s"):format(counts.files, dest_root))
+    log.commit(("- committed %d files to %s"):format(counts.files, dest_root))
   end
   if counts.symlinks > 0 then
-    log.commit(("committed %d symlinks to %s"):format(counts.symlinks, dest_root))
+    log.commit(("- committed %d symlinks to %s"):format(counts.symlinks, dest_root))
   end
   if counts.dirs > 0 then
-    log.commit(("committed %d dirs to %s"):format(counts.dirs, dest_root))
+    log.commit(("- committed %d dirs to %s"):format(counts.dirs, dest_root))
   end
 
   -- Everything that will ever be on disk is on disk now: wire dependents in
@@ -979,7 +978,6 @@ function builder.test(manifest, opts)
 
     if manifest.archive then
       -- Declarative binary package: extract straight into the staging root.
-      log.step(("unpacking archive (strip=%d)"):format(manifest.archive.strip))
       local _, extract_err = archive.extract(payload, stage, {
         strip = manifest.archive.strip,
         allow_root_files = manifest.archive.allow_root_files,

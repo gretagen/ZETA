@@ -358,9 +358,6 @@ function archive.extract_tar(archive_file, dest, opts)
   if strip > 0 then
     cmd = cmd .. " --strip-components=" .. tostring(strip)
   end
-  log.detail(("archive: extracting %s into %s%s"):format(
-    path.basename(archive_file), dest,
-    strip > 0 and (" (strip " .. strip .. ")") or ""))
   if not path.run(cmd) then
     return nil, ("failed to extract %s"):format(archive_file)
   end
@@ -400,9 +397,6 @@ function archive.extract_arch_pkg(archive_file, dest, opts)
   if strip > 0 then
     cmd = cmd .. " --strip-components=" .. tostring(strip)
   end
-  log.detail(("archive: extracting %s into %s%s"):format(
-    path.basename(archive_file), dest,
-    strip > 0 and (" (strip " .. strip .. ")") or ""))
   if not path.run(cmd) then
     return nil, ("failed to extract %s"):format(archive_file)
   end

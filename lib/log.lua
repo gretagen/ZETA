@@ -100,9 +100,14 @@ local FETCH_BULLET = " 󰦗 | " -- transfers: manifests, index
 local CHECK_BULLET = " 󱃲 - " -- dependency checks
 local TARGET_BULLET = " 󰏗 - " -- one block of an install listing
 local WARN_BULLET = " 󰀦 - " -- warnings
-local ERROR_BULLET = " !! - " -- errors
-local COMMIT_BULLET = " 󰸞 " -- transaction summary
-local CHECKSUM_BULLET = " 󱤟 - " -- payload digests
+local ERROR_BULLET = " 󰂧 - " -- errors
+local COMMIT_BULLET = " | 󰸞 " -- transaction summary
+local ANNOYING_PIECE_OF_SHIT_BULLET = " 󰸞  " -- ONLY HERE TO MAKE OUTPUT LOOK PRETTY WHEN THE LINES CUT OFF
+-- note to self : you just contradicted yourself you idiot, you use the bullet on top on almost every step
+-- response to self : SHUT THE FUCK UP
+
+local CHECKSUM_BULLET = " | 󰴄 - " -- payload digests
+local PROVIDE_BULLET = " | " -- it's self explanatory
 
 -- Public so a call site can pass the bullet that matches what it is saying
 -- (log.detail's second argument); every other detail line keeps the default.
@@ -113,6 +118,9 @@ log.WARN_BULLET = WARN_BULLET
 log.ERROR_BULLET = ERROR_BULLET
 log.COMMIT_BULLET = COMMIT_BULLET
 log.CHECKSUM_BULLET = CHECKSUM_BULLET
+log.PROVIDE_BULLET = PROVIDE_BULLET
+log.ANNOYING_PIECE_OF_SHIT_BULLET = ANNOYING_PIECE_OF_SHIT_BULLET
+
 
 -- A random quote on its own line: glyph bullet, text in literal quotes so it
 -- reads as a spoken line instead of a system message. nil text prints nothing,
@@ -133,15 +141,33 @@ end
 
 function log.step(msg)
   if quiet or not narration then return end
-  print(paint("blue", "=> " .. msg))
+  print(paint("blue", "===󰽜 " .. msg))
 end
 
-function log.ok(msg)
+function log.ok(msg, bullet)
   if quiet then return end
   settle()
+  if bullet then
+    print(paint("green", bullet .. msg))
+    return
+  end
   local q = quotes.is_enabled() and quotes.pick(quotes.okay) or nil
   print(paint("green", " " .. (q or "ok") .. "  " .. msg))
 end
+
+function log.prov(msg)
+  if quiet then return end
+  settle()
+  print(paint("green", PROVIDE_BULLET .. msg))
+end
+
+-- I hate myself
+function log.annoyance(msg)
+  if quiet then return end
+  settle()
+  print(paint("green", ANNOYING_PIECE_OF_SHIT_BULLET .. msg))
+end
+
 
 -- Warnings and errors keep their colour split (bullet + quote painted,
 -- message plain) and both stay on stderr; the terminal shows them inline.

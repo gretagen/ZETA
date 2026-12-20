@@ -203,7 +203,7 @@ function repo.origins(names)
   end
   if #items == 0 then return out end
 
-  local results = fetch.get_parallel(items, { label = "resolving origins (%d)" })
+  local results = fetch.get_parallel(items, { label = "  - resolving origins (%d)" })
   for _, name in ipairs(order) do
     local best, best_bi
     for _, idx in ipairs(index_of[name]) do
