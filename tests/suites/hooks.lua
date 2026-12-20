@@ -1,5 +1,5 @@
 -- hooks.lua suite -- permission checks, owner validation, type safety, and
--- trigger matching for post-transaction package hooks.
+-- trigger matching for post-transaction construct hooks.
 
 local lib = require("lib")
 local db = require("db")
@@ -49,7 +49,7 @@ suite:test("file_owner returns nil for an untracked file", function()
   lib.assert_nil(db.file_owner("usr/share/zeta/hooks/nope.hook"))
 end)
 
-suite:test("file_owner returns the owning package name", function()
+suite:test("file_owner returns the owning construct name", function()
   local root = lib.tmpdir("hooks-db2")
   lib.use_root(root)
   local m = { name = "mypkg", version = "1.0", deps = {} }
@@ -69,7 +69,7 @@ suite:test("file_owner returns first owner when file is shared", function()
   db.record("pkg_b", { name = "pkg_b", version = "1.0", deps = {} }, { "usr/share/zeta/hooks/shared.hook" })
   local owner = db.file_owner("usr/share/zeta/hooks/shared.hook")
   lib.assert_true(owner == "pkg_a" or owner == "pkg_b",
-    "owner should be one of the two packages")
+    "owner should be one of the two constructs")
 end)
 
 -- hooks.run_installed integration (permission-gated)
@@ -126,7 +126,7 @@ suite:test("hooks rejected when not owned by root (uid check)", function()
   local hook_file = path.join(hooks_dir, "test.hook")
   lib.write(hook_file, make_hook_content({"mypkg"}, "true"))
 
-  -- Record the owning package in the DB.
+  -- Record the owning construct in the DB.
   db.record("mypkg", { name = "mypkg", version = "1.0", deps = {} },
     { "usr/share/zeta/hooks/test.hook" })
 

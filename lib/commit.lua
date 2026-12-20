@@ -3,7 +3,7 @@
 -- The staged tree is walked (via `find -printf`, available on all mainstream
 -- find implementations), every entry is validated (symlink safety, path
 -- hygiene) BEFORE anything is copied, and only then are files copied into
--- ZETA_ROOT. Zeta installs whatever a package ships; init-system and
+-- ZETA_ROOT. Zeta installs whatever a construct ships; init-system and
 -- distro-identity paths are not special-cased.
 
 local commit = {}
@@ -14,7 +14,7 @@ local log = require("log")
 local spinner = require("spinner")
 
 -- System directories that must never be deleted. This is a safety net: even
--- if a package's file list contains these paths (due to legacy record-keeping),
+-- if a construct's file list contains these paths (due to legacy record-keeping),
 -- removal refuses to unlink or rmdir them.
 -- DO NOT DELETE THE PROTECTED DIRECTORIES UNLESS YOU WANT TO DESTROY YO SHI
 -- One list, shared with actions.delete_files.
@@ -108,16 +108,16 @@ local function collect_owned(staging, whitelist)
     entries = filtered
   end
 
-  -- Owned entries are all concrete paths a package ships. Filter out directory
-  -- entries that are prefixes of other entries: if a package owns usr/bin/hello,
+  -- Owned entries are all concrete paths a construct ships. Filter out directory
+  -- entries that are prefixes of other entries: if a construct owns usr/bin/hello,
   -- we don't record usr/ or usr/bin/ -- delete_files collects parents dynamically.
   -- This prevents deletion from ever attempting to rmdir system directories.
   --
   -- A directory is "dominated" exactly when some non-dir entry has it as a
   -- strict ancestor, so marking every ancestor of every non-dir entry gives
   -- the same set as the old dirs x files prefix scan -- in O(total path
-  -- components) instead. The scan went quadratic on huge packages (10k dirs
-  -- x 100k files is 1e9 string compares, and it runs once per package in
+  -- components) instead. The scan went quadratic on huge constructs (10k dirs
+  -- x 100k files is 1e9 string compares, and it runs once per construct in
   -- the counting phase before the first file moves).
   local dominated = {}
   for _, e in ipairs(entries) do
@@ -153,7 +153,7 @@ local function collect_owned(staging, whitelist)
 end
 
 -- count_owned(staging, whitelist) -> number of entries apply would commit.
--- The batch commit draws one aggregate counter across every package and
+-- The batch commit draws one aggregate counter across every construct and
 -- needs the denominator before the first file moves.
 function commit.count_owned(staging, whitelist)
   return #collect_owned(staging, whitelist)
@@ -195,14 +195,14 @@ function commit.apply(staging, opts)
   local isolated = opts.root ~= nil
 
   -- When the target path is a symlink (e.g. /sbin -> usr/sbin from the
-  -- filesystem package), create the real directory the link points at
+  -- filesystem construct), create the real directory the link points at
   -- instead: mkdir -p refuses to follow a dangling symlink. Targets are
   -- relative by construction (symlink_escapes rejects absolute ones), so
   -- resolving against the parent is safe.
   -- Creating a directory costs two forks (readlink + mkdir -p) and the commit
   -- used to pay that for every one of ~1500 entries. io.open answers "already
   -- a usable directory" with no fork at all, and the result is memoised, so a
-  -- package now pays roughly one pair per distinct parent instead of per file.
+  -- construct now pays roughly one pair per distinct parent instead of per file.
   local made_dirs = {}
 
   local function ensure_dir(d)
@@ -312,8 +312,8 @@ function commit.apply(staging, opts)
     local stamp = table.concat({
       tostring(os.time()), tostring(math.random(1000, 9999)),
       -- Concurrent commit workers start from the same unseeded RNG, so the
-      -- package name keeps two shadows launched in the same second apart
-      -- (a worker never handles one package twice at once).
+      -- construct name keeps two shadows launched in the same second apart
+      -- (a worker never handles one construct twice at once).
       tostring(opts.pkg_name or "pkg"),
     }, "-")
     -- Preferred: the configured tmp dir, when it shares the install root's
@@ -350,6 +350,22 @@ function commit.apply(staging, opts)
   local function place_one(e, src, dest)
     ensure_dir(path.dirname(dest))
     if e.type == "symlink" then
+     -- A real directory at dest is stale layout since the manifests says the path is a symlink,
+     -- mv/ln can't replace directories, so we move it into the shadow tree,
+     -- the end of the commit discards it like any replaced entries.
+     if path.run("test -d " .. path.quote(dest) .. " && test ! -L " .. path.quote(dest)) then
+       local sh = pick_shadow()
+       if not sh then
+         error(("destination %q is a directory and no shadow tree is available"):format(dest), 0)
+       end
+       local aside = path.join(sh, e.rel .. ".stale-dir")
+       if not path.run("mv " .. path.quote(dest) .. " " .. path.quote(aside)) then
+         error(("failed to move stale directory %q aside"):format(dest), 0)
+       end
+       log.warn(("moved stale directory %q aside since the construct ships a symlink here"):format(dest))
+     end
+
+     
       -- Swap through a private name + rename(): `mv -T` replaces a
       -- destination symlink *itself* instead of following it into a
       -- symlinked directory, and rename() never exposes a moment where the
@@ -563,9 +579,9 @@ end
 
 -- drop_stale(rels, root, owner_index) -> number of paths removed
 --
--- Unlink paths a package used to own and its new payload no longer ships
+-- Unlink paths a construct used to own and its new payload no longer ships
 -- (a command removed upstream, a renamed helper). builder.commit_all calls
--- this AFTER every package is recorded, so `owner_index` (a
+-- this AFTER every construct is recorded, so `owner_index` (a
 -- db.file_owner_index() built at that moment) reflects the NEW ownership:
 -- a path another construct still claims is kept, exactly like -Delete.
 -- Unsafe paths and protected directories are refused, emptied parents are
@@ -611,10 +627,10 @@ end
 -- run_system_ops(opts) -- opts: { root, isolated, schemas }
 --
 -- The system-wide side effects of a commit, run ONCE per transaction after
--- every package is in place: the linker cache (ld.so.conf snippet + ldconfig)
+-- every construct is in place: the linker cache (ld.so.conf snippet + ldconfig)
 -- and GSettings schema compilation. Two concurrent commits must never race on
 -- /etc/ld.so.cache~ or gschemas.compiled, so the commit pool defers these
--- here instead of running them per package.
+-- here instead of running them per construct.
 function commit.run_system_ops(opts)
   opts = opts or {}
   local root = opts.root or config.get().root
@@ -628,7 +644,7 @@ function commit.run_system_ops(opts)
   -- binaries resolve libraries through their store RPATHs, with the profile
   -- wrapper's LD_LIBRARY_PATH as fallback).
   if not opts.isolated then
-    -- Ensure the top-level ld.so.conf exists. Packages never ship one, so a
+    -- Ensure the top-level ld.so.conf exists. Constructs never ship one, so a
     -- deployed tree would only have the orphaned snippet below, and ldconfig
     -- reads ld.so.conf.d exclusively through this file's include directive.
     local topconf = path.join(r, "etc/ld.so.conf")
@@ -645,14 +661,20 @@ function commit.run_system_ops(opts)
     -- ld.so.conf only lists /usr/local/lib and /opt/lib; without these paths
     -- ldconfig cannot populate the cache for libraries installed by ZETA.
     local ldconf = path.join(r, "etc/ld.so.conf.d/00-usr.conf")
-    if not path.exists(ldconf) then
-      path.mkdir_p(path.dirname(ldconf))
+    path.mkdir_p(path.dirname(ldconf))
+    local want = "/usr/lib\n/lib\n" -- swapped the dirs here because qt keeps crying at me,  hmph! baka... it's not like I'm installed and don't work or anything..
+    local have
+    local rf = io.open(ldconf, "r")
+    if rf then have = rf:read("*a") rf:close() end
+    if have ~= want then
       local f = io.open(ldconf, "w")
       if f then
-        f:write("/lib\n/usr/lib\n")
+        f:write(want)
         f:close()
+        -- log.detail("etc/ld.so.conf.d/00-usr.conf rewritten") -- we don't need this line honestly, output looks garbage
       end
-    end
+    end        
+    -- I'm not going to lie, most of this stuff is here either because of QT, or because some constructs do not work unless your do ldconfig
 
     -- Rebuild the shared library cache so newly installed libraries are found
     -- at runtime. ldconfig is idempotent and fast. For a non-host root this
@@ -727,12 +749,12 @@ function commit.run_system_ops(opts)
     end
   end
 
-  -- The distro convention keeps package configs under usr/etc (prefix-owned
+  -- The distro convention keeps construct configs under usr/etc (prefix-owned
   -- tree), but nothing reads them there: XDG, dhcpcd, avahi et al all look
   -- in /etc. Mirror every file from <root>/usr/etc into <root>/etc as a
-  -- RELATIVE symlink so isolated stores stay self-contained and package
+  -- RELATIVE symlink so isolated stores stay self-contained and construct
   -- upgrades take effect through the same path. Never overwrites an
-  -- existing /etc file (other packages own those directly), and is
+  -- existing /etc file (other constructs own those directly), and is
   -- idempotent, it also heals systems installed before this hook existed.
   local usretc = root .. "/usr/etc"
   if path.exists(usretc) then

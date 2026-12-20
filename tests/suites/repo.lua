@@ -205,7 +205,7 @@ local function use_repos(...)
   return repos
 end
 
-suite:test("fetch_manifest finds a package in the first repository", function()
+suite:test("fetch_manifest finds a construct in the first repository", function()
   use_repos(REPO1, REPO2)
   local m = repo.fetch_manifest("alpha")
   lib.assert_true(m ~= nil)
@@ -225,7 +225,7 @@ suite:test("an earlier repository shadows a later one", function()
   lib.assert_eq(m.version, "1.0")
 end)
 
-suite:test("fetch_manifest reports when no repository has the package", function()
+suite:test("fetch_manifest reports when no repository has the construct", function()
   use_repos(REPO1, REPO2)
   local m, err = repo.fetch_manifest("ghost")
   lib.assert_nil(m)
@@ -273,6 +273,52 @@ suite:test("a single ZETA_REPO still resolves (back-compat)", function()
   lib.assert_eq(m.version, "2.0")
   local missing = repo.fetch_manifest("alpha")
   lib.assert_nil(missing)
+end)
+
+-- is_trusted / origin_label (the repository gate)
+
+suite:test("is_trusted accepts only the four official repositories", function()
+  for _, n in ipairs({ "zeta-index", "zeta-constructs", "zeta-providence", "zeta-nemesis" }) do
+    lib.assert_true(repo.is_trusted(n), n .. " must be trusted")
+  end
+  for _, n in ipairs({ "zeta-monsters", "declarative-plugins", "upstream", "example.org", "local", "" }) do
+    lib.assert_false(repo.is_trusted(n), n .. " must not be trusted")
+  end
+end)
+
+suite:test("origin_label keeps the zeta- prefix the trust list is keyed by", function()
+  lib.assert_eq(repo.origin_label(
+    "https://raw.githubusercontent.com/gretagen/zeta-providence/refs/heads/main/steam/steam.pkg.tar.zst"),
+    "zeta-providence")
+  lib.assert_eq(repo.origin_label(
+    "https://raw.githubusercontent.com/gretagen/zeta-constructs/refs/heads/main/packages/bash/bash-5.3.tar.gz"),
+    "zeta-constructs")
+  lib.assert_eq(repo.origin_label("https://files.spectoria.dev/zeta-monsters/monsters.pkg.tar.zst"),
+    "zeta-monsters")
+end)
+
+suite:test("origin_label falls back to the host for other repositories", function()
+  lib.assert_eq(repo.origin_label("https://example.org/dl/x.tar.gz"), "example.org")
+  lib.assert_eq(repo.origin_label(
+    "https://raw.githubusercontent.com/someone/thing/main/x.tar.gz"), "upstream")
+  lib.assert_eq(repo.origin_label(
+    "https://raw.githubusercontent.com/gretagen/declarative-plugins/main/x.tar.gz"),
+    "declarative-plugins")
+end)
+
+suite:test("origin_label is nil for local payloads and metapackages", function()
+  lib.assert_nil(repo.origin_label("file:///srv/packages/hello-1.0.tar.gz"))
+  lib.assert_nil(repo.origin_label("/var/cache/hello-1.0.tar.gz"))
+  lib.assert_nil(repo.origin_label("hello-1.0.tar.gz"))
+  lib.assert_nil(repo.origin_label(nil))
+  lib.assert_nil(repo.origin_label(""))
+end)
+
+suite:test("a local path containing zeta- is still not a repository", function()
+  -- /tmp/zeta-suite-1234/... is a scratch directory, not a repository named
+  -- zeta-suite-1234: this is what keeps test fixtures (and any user's own
+  -- zeta-prefixed folders) out of the third-party gate.
+  lib.assert_nil(repo.origin_label("file:///tmp/zeta-suite-1234/e2e-payloads/hello-1.0.tar.gz"))
 end)
 
 return suite

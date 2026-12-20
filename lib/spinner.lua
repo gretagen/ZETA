@@ -24,7 +24,7 @@ local path = require("path")
 -- wrapper or suspend/resume would re-enter themselves through it.
 local raw_write = io.write
 
-local CLASSIC = { "", "", "", "", "","" }
+spinner.CLASSIC = { "", "", "", "", "","" }
 
 -- The progress-counter cycle, adapted from bash_loading_animations' BLA_box
 -- (MIT, Silejonu) and shown bracketed. It is still called BRAILLE because it
@@ -44,8 +44,8 @@ local METRO_INTERVAL = 0.1
 -- One braille frame per redraw. Progress counters redraw on their own tick
 -- (0.1s in the commit pool, once per entry otherwise), so advancing here is
 -- what animates the glyph -- no background process of its own. The cycle is
--- shared: -Provide and -Delete never run at once, and a multi-package -Delete
--- keeps animating across package boundaries instead of restarting.
+-- shared: -Provide and -Delete never run at once, and a multi-construct -Delete
+-- keeps animating across construct boundaries instead of restarting.
 local braille_i = 0
 function spinner.next_frame()
   braille_i = braille_i % #spinner.BRAILLE + 1
@@ -78,9 +78,10 @@ function spinner.build_row(pre, post, frames, interval)
   return script
 end
 
--- The classic / - \ | spinner row, byte-identical to the original format.
+-- The main spinner row: stylish frames (acc15b0), drawn with the same
+-- printf/\r/while shape as every other row.
 function spinner.build_script(msg)
-  return spinner.build_row("  " .. msg .. " ", "", CLASSIC, 0.1)
+  return spinner.build_row("  " .. msg .. " ", "", spinner.CLASSIC, 0.1)
 end
 
 -- Erase the row so the caller's output lands on a clean line. The clear is

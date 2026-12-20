@@ -36,7 +36,7 @@ end
 -- app: tiny binary that depends on hello
 local app_tar, app_sha = make_payload("app", { ["usr/bin/app"] = "#!/bin/sh\necho app\n" })
 
--- app2: depends on app (for package-level reverse-dependency protection)
+-- app2: depends on app (for construct-level reverse-dependency protection)
 local app2_tar, app2_sha = make_payload("app2", { ["usr/bin/app2"] = "#!/bin/sh\necho app2\n" })
 
 -- app3: shares hello with app (for shared-dependency cascade handling)
@@ -104,6 +104,21 @@ repo_write("repacked/package.lua",
 repo_write("fallback/package.lua",
   "return { name='fallback', version='1.0', summary='origin fallback', url='"
     .. file_url(path.join(PKG, "hello", "hello-1.0.tar.gz")) .. "', sha256='"
+    .. string.rep("0", 64) .. "', deps={}, archive={strip=1} }\n")
+
+-- Repository-gate fixtures. Both payloads sit outside every repository ZETA
+-- trusts. Their urls point at loopback port 1, which refuses instantly: the
+-- gate refuses during resolution before anything is fetched, and when a test
+-- opens a gate the download that follows fails fast instead of waiting on a
+-- host that does not exist. Neither name is in the index, so -Localize never
+-- sees them.
+repo_write("heavyone/package.lua",
+  "return { name='heavyone', version='1.0', summary='zeta-providence payload', url='"
+    .. "https://127.0.0.1:1/zeta-providence/heavyone-1.0.tar.gz', sha256='"
+    .. string.rep("0", 64) .. "', deps={}, archive={strip=1} }\n")
+repo_write("stranger/package.lua",
+  "return { name='stranger', version='1.0', summary='third party payload', url='"
+    .. "https://127.0.0.1:1/stranger-1.0.tar.gz', sha256='"
     .. string.rep("0", 64) .. "', deps={}, archive={strip=1} }\n")
 repo_write("index.lua",
   "return { {name='hello',version='1.0',summary='demo'}, {name='libz',version='1.3.1',summary='lib'}, "
@@ -228,7 +243,7 @@ local function query_db(root)
 end
 
 -- A second, tiny local /packages tree with no test hooks (structural -Test)
--- and a package whose dependency is missing locally.
+-- and a construct whose dependency is missing locally.
 local OFF = lib.tmpdir("e2e-offline")
 local nh_tar, nh_sha = make_payload("nohook", { ["usr/bin/nohook"] = "#!/bin/sh\necho nohook\n" })
 local function off_write(rel, content)
@@ -251,7 +266,7 @@ suite:test("-Localize searches the remote index", function()
   lib.assert_contains(out, "hello")
 end)
 
-suite:test("-Localize shows the repository each package comes from", function()
+suite:test("-Localize shows the repository each construct comes from", function()
   local code, out = lib.run_zeta({ "-Localize", "demo" }, fresh_env())
   lib.assert_eq(code, 0)
   lib.assert_contains(out, "REPO")
@@ -272,10 +287,55 @@ suite:test("-Provide installs from the remote repository", function()
   local code, out = lib.run_zeta({ "-Provide", "hello", "--pass" }, e)
   lib.assert_eq(code, 0, out)
   lib.assert_contains(out, "provided hello-1.0")
+  -- file:// payloads are not a third party repository, so the gate stays quiet
+  lib.assert_not_contains(out, "third party")
+  lib.assert_not_contains(out, "hunfree")
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
   local db = query_db(e.ZETA_ROOT)
   lib.assert_true(db.is_installed("hello"))
   lib.assert_eq(db.files("hello"), { "usr/bin/hello" })
+end)
+
+suite:test("a zeta-providence payload is refused until hunfree is set", function()
+  local e = fresh_env()
+  local code, out = lib.run_zeta({ "-Provide", "heavyone" }, e)
+  lib.assert_eq(code, 1, out)
+  lib.assert_contains(out, "zeta-providence")
+  lib.assert_contains(out, "hunfree")
+  lib.assert_contains(out, "is hunfree")
+  -- refused during resolve: nothing listed, nothing installed
+  lib.assert_not_contains(out, "will provide")
+  lib.assert_false(query_db(e.ZETA_ROOT).is_installed("heavyone"))
+end)
+
+suite:test("a payload from an unknown repository is refused until thirdparty is set", function()
+  local e = fresh_env()
+  local code, out = lib.run_zeta({ "-Provide", "stranger" }, e)
+  lib.assert_eq(code, 1, out)
+  lib.assert_contains(out, "third party repository")
+  lib.assert_contains(out, "YOU HAVE BEEN WARNED")
+  lib.assert_contains(out, "--trust-thirdparty")
+  lib.assert_not_contains(out, "will provide")
+  lib.assert_false(query_db(e.ZETA_ROOT).is_installed("stranger"))
+end)
+
+suite:test("hunfree lets a providence payload through without a warning", function()
+  local root = lib.tmpdir("e2e-root")
+  local e = env_over(root, { ZETA_HUNFREE = "true" })
+  local out = select(2, lib.run_zeta({ "-Provide", "heavyone", "--pass" }, e))
+  lib.assert_not_contains(out, "hunfree")
+  lib.assert_not_contains(out, "Refusing")
+  -- past the gate: the listing printed before the (unreachable) fetch
+  lib.assert_contains(out, "will provide heavyone-1.0")
+end)
+
+suite:test("thirdparty lets an unknown repository through without a warning", function()
+  local root = lib.tmpdir("e2e-root")
+  local e = env_over(root, { ZETA_THIRDPARTY = "true" })
+  local out = select(2, lib.run_zeta({ "-Provide", "stranger", "--pass" }, e))
+  lib.assert_not_contains(out, "third party")
+  lib.assert_not_contains(out, "YOU HAVE BEEN WARNED")
+  lib.assert_contains(out, "will provide stranger-1.0")
 end)
 
 suite:test("-Provide prints a phase timings receipt", function()
@@ -292,7 +352,7 @@ suite:test("-Provide prints a phase timings receipt", function()
     "unexpected timings format: " .. line)
 end)
 
-suite:test("-Provide on an installed package warns", function()
+suite:test("-Provide on an installed construct warns", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "hello", "--pass" }, e)
   local code, out = lib.run_zeta({ "-Provide", "hello", "--pass" }, e)
@@ -300,7 +360,7 @@ suite:test("-Provide on an installed package warns", function()
   lib.assert_contains(out, "has already been provided")
 end)
 
-suite:test("dependency resolution pulls and orders packages", function()
+suite:test("dependency resolution pulls and orders constructs", function()
   local e = fresh_env()
   local code, out = lib.run_zeta({ "-Provide", "app", "--pass" }, e)
   lib.assert_eq(code, 0, out)
@@ -373,17 +433,17 @@ suite:test("a shared dependency is listed once and marked", function()
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/app2")))
 end)
 
-suite:test("dependencies are tracked separately from packages", function()
+suite:test("dependents are tracked separately from constructs", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "app", "--pass" }, e)
   local db = query_db(e.ZETA_ROOT)
-  lib.assert_eq(db.kind("app"), "package")
-  lib.assert_eq(db.kind("hello"), "dependency")
-  lib.assert_eq(db.list_packages(), { "app" })
-  lib.assert_eq(db.list_dependencies(), { "hello" })
+  lib.assert_eq(db.kind("app"), "construct")
+  lib.assert_eq(db.kind("hello"), "dependent")
+  lib.assert_eq(db.list_constructs(), { "app" })
+  lib.assert_eq(db.list_dependents(), { "hello" })
 end)
 
-suite:test("a package still required by another package is protected", function()
+suite:test("a construct still required by another construct is protected", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "app", "--pass" }, e)
   lib.run_zeta({ "-Provide", "app2", "--pass" }, e) -- app2 depends on app
@@ -397,7 +457,7 @@ suite:test("a package still required by another package is protected", function(
   lib.assert_false(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/app")))
 end)
 
-suite:test("a dependency still required is protected like a package", function()
+suite:test("a dependent still required is protected like a construct", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "app", "--pass" }, e)
   local code, out = lib.run_zeta({ "-Delete", "hello", "--pass" }, e)
@@ -407,7 +467,7 @@ suite:test("a dependency still required is protected like a package", function()
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
 end)
 
-suite:test("a dependency of several packages names all of them", function()
+suite:test("a dependent of several constructs names all of them", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "app", "--pass" }, e)
   lib.run_zeta({ "-Provide", "app3", "--pass" }, e) -- both depend on hello
@@ -422,39 +482,44 @@ suite:test("--force overrides the guard but still confirms", function()
   lib.run_zeta({ "-Provide", "app", "--pass" }, e)
   -- --force bypasses the reverse-dependency guard, but the plan must
   -- still be confirmed: empty Enter cancels and nothing is deleted.
-  local code, out = lib.run_zeta({ "-Delete", "hello", "--force" }, e, "\n")
+  -- --no-quote so log.abort prints its message instead of a random quote.
+  local code, out = lib.run_zeta({ "-Delete", "hello", "--force", "--no-quote" }, e, "\n")
   lib.assert_eq(code, 0)
   lib.assert_contains(out, "will delete hello-1.0")
   lib.assert_contains(out, "breaks: app")
   lib.assert_contains(out, "aborted by user")
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
   -- an explicit yes proceeds.
-  local code2, out2 = lib.run_zeta({ "-Delete", "hello", "--force" }, e, "y\n")
+  local code2, out2 = lib.run_zeta({ "-Delete", "hello", "--force", "--no-quote" }, e, "y\n")
   lib.assert_eq(code2, 0, out2)
   lib.assert_false(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
 end)
 
-suite:test("an orphaned dependency still confirms before deletion", function()
+suite:test("a cascade plan still confirms before deletion", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "app", "--pass" }, e)
-  lib.run_zeta({ "-Delete", "app", "--pass" }, e) -- hello left orphaned
-  -- empty Enter cancels (default NO)
-  local code, out = lib.run_zeta({ "-Delete", "hello" }, e, "\n")
-  lib.assert_eq(code, 0)
-  lib.assert_contains(out, "Delete 1 construct")
+  -- empty Enter cancels (default NO): the whole cascade survives.
+  -- --no-quote so log.abort prints its message instead of a random quote.
+  local code, out = lib.run_zeta({ "-Delete", "app", "--no-quote" }, e, "\n")
+  lib.assert_eq(code, 0, out)
+  lib.assert_contains(out, "Delete 2 constructs")
   lib.assert_contains(out, "aborted by user")
+  lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/app")))
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
-  -- explicit yes deletes it
-  local code2, out2 = lib.run_zeta({ "-Delete", "hello" }, e, "y\n")
+  -- explicit yes deletes the target and the orphaned dependent
+  local code2, out2 = lib.run_zeta({ "-Delete", "app", "--no-quote" }, e, "y\n")
   lib.assert_eq(code2, 0, out2)
+  lib.assert_contains(out2, "deleted app")
   lib.assert_contains(out2, "deleted hello")
+  lib.assert_false(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/app")))
   lib.assert_false(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
 end)
 
 suite:test("-Delete shows the file plan before confirming", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "hello", "--pass" }, e)
-  local code, out = lib.run_zeta({ "-Delete", "hello" }, e, "n\n")
+  -- --no-quote so log.abort prints its message instead of a random quote.
+  local code, out = lib.run_zeta({ "-Delete", "hello", "--no-quote" }, e, "n\n")
   lib.assert_eq(code, 0)
   lib.assert_contains(out, "will delete hello-1.0")
   lib.assert_contains(out, "usr/bin/hello")
@@ -463,7 +528,7 @@ suite:test("-Delete shows the file plan before confirming", function()
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
 end)
 
-suite:test("deleting a construct cascades into orphaned dependencies", function()
+suite:test("deleting a construct cascades into orphaned dependents", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "app", "--pass" }, e)
   local code, out = lib.run_zeta({ "-Delete", "app", "--pass" }, e)
@@ -474,7 +539,7 @@ suite:test("deleting a construct cascades into orphaned dependencies", function(
   lib.assert_false(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
 end)
 
-suite:test("deleting keeps dependencies shared with installed packages", function()
+suite:test("deleting keeps dependents shared with installed constructs", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "app", "--pass" }, e)
   lib.run_zeta({ "-Provide", "app3", "--pass" }, e) -- both depend on hello
@@ -494,18 +559,18 @@ suite:test("-Delete refuses to remove base", function()
   lib.assert_contains(out, "You can't just remove the base, that's literally just the base")
 end)
 
-suite:test("-Provide installs multiple packages", function()
+suite:test("-Provide installs multiple constructs", function()
   local e = fresh_env()
   local code, out = lib.run_zeta({ "-Provide", "hello", "libz", "--pass" }, e)
   lib.assert_eq(code, 0, out)
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/lib/libz.so")))
   local db = query_db(e.ZETA_ROOT)
-  lib.assert_eq(db.kind("hello"), "package") -- explicit targets stay packages
-  lib.assert_eq(db.kind("libz"), "package")
+  lib.assert_eq(db.kind("hello"), "construct") -- explicit targets stay constructs
+  lib.assert_eq(db.kind("libz"), "construct")
 end)
 
-suite:test("-Delete deletes multiple packages", function()
+suite:test("-Delete deletes multiple constructs", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "hello", "libz", "--pass" }, e)
   local code, out = lib.run_zeta({ "-Delete", "hello", "libz", "--pass" }, e)
@@ -547,7 +612,7 @@ suite:test("-List <registry> prints only that section", function()
   lib.assert_not_contains(out, "DEPENDENTS (")
   lib.assert_not_contains(out, "ISOLATED")
 
-  code, out = lib.run_zeta({ "-List", "depends" }, e)
+  code, out = lib.run_zeta({ "-List", "dependents" }, e)
   lib.assert_eq(code, 0, out)
   lib.assert_contains(out, "DEPENDENTS (1)")
   lib.assert_not_contains(out, "CONSTRUCTS")
@@ -567,10 +632,10 @@ suite:test("-List without a registry or with a bad one fails cleanly", function(
 
   code, out = lib.run_zeta({ "-List", "bogus" }, e)
   lib.assert_eq(code, 1)
-  lib.assert_contains(out, "unknown registry")
+  lib.assert_contains(out, "part of your delusion")
 end)
 
-suite:test("-LocalProvide installs a binary package with symlinks", function()
+suite:test("-LocalProvide installs a binary construct with symlinks", function()
   local e = fresh_env()
   local code, out = lib.run_zeta({ "-LocalProvide", "libz", "--pass" }, e)
   lib.assert_eq(code, 0, out)
@@ -587,7 +652,7 @@ suite:test("-LocalProvide builds from source", function()
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/include/ffi/ffi.h")))
 end)
 
-suite:test("-ReProvide reinstalls an installed package", function()
+suite:test("-ReProvide reinstalls an installed construct", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "hello", "--pass" }, e)
   local code, out = lib.run_zeta({ "-ReProvide", "hello", "--pass" }, e)
@@ -595,7 +660,7 @@ suite:test("-ReProvide reinstalls an installed package", function()
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
 end)
 
-suite:test("-Solve reinstalls a package's dependencies, leaving the package intact", function()
+suite:test("-Solve reinstalls a construct's dependencies, leaving the construct intact", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "app", "--pass" }, e)   -- app depends on hello
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/app")))
@@ -642,13 +707,13 @@ suite:test("-Solve --isolate rebuilds the reserved store", function()
   lib.assert_true(lib.exists(path.join(store, "usr/bin/hello")), "store dependency restored")
 end)
 
-suite:test("-Solve refuses a package that is not installed", function()
+suite:test("-Solve refuses a construct that is not installed", function()
   local code, out = lib.run_zeta({ "-Solve", "ghost", "--pass" }, fresh_env())
   lib.assert_eq(code, 1)
   lib.assert_contains(out, "has not been provided")
 end)
 
-suite:test("-Solve points at --isolate for an isolated-only package", function()
+suite:test("-Solve points at --isolate for an isolated-only construct", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "hello", "--pass", "--isolate" }, e)
   local code, out = lib.run_zeta({ "-Solve", "hello", "--pass" }, e)
@@ -656,17 +721,17 @@ suite:test("-Solve points at --isolate for an isolated-only package", function()
   lib.assert_contains(out, "is provided as isolated")
 end)
 
-suite:test("-List reports installed packages", function()
+suite:test("-List reports installed constructs", function()
   local e = fresh_env()
   lib.run_zeta({ "-Provide", "hello", "--pass" }, e)
   lib.run_zeta({ "-LocalProvide", "libz", "--pass" }, e)
-  local code, out = lib.run_zeta({ "-List" }, e)
+  local code, out = lib.run_zeta({ "-List", "all" }, e)
   lib.assert_eq(code, 0)
   lib.assert_contains(out, "hello")
   lib.assert_contains(out, "libz")
 end)
 
-suite:test("-Delete of a nonexistent package fails", function()
+suite:test("-Delete of a nonexistent construct fails", function()
   local code, out = lib.run_zeta({ "-Delete", "ghost", "--pass" }, fresh_env())
   lib.assert_eq(code, 1)
   lib.assert_contains(out, "has not been provided")
@@ -737,7 +802,7 @@ suite:test("-Test hello passes offline and installs nothing", function()
   lib.assert_false(lib.exists(path.join(e.ZETA_ROOT, "var/db/zeta/hello")))
 end)
 
-suite:test("-Test runs the package test hook (libz symlinks)", function()
+suite:test("-Test runs the construct test hook (libz symlinks)", function()
   local e = fresh_env()
   local code, out = lib.run_zeta({ "-Test", "libz" }, e)
   lib.assert_eq(code, 0, out)
@@ -752,7 +817,7 @@ suite:test("-Test is structural without a test hook", function()
   lib.assert_contains(out, "test passed for nohook-1.0")
 end)
 
-suite:test("-Test of a missing package fails offline", function()
+suite:test("-Test of a missing construct fails offline", function()
   local e = fresh_env()
   local code, out = lib.run_zeta({ "-Test", "ghost" }, e)
   lib.assert_eq(code, 1)
@@ -761,7 +826,7 @@ suite:test("-Test of a missing package fails offline", function()
   lib.assert_not_contains(out, "https://")
 end)
 
-suite:test("-Test refuses a remote-url package (strictly offline)", function()
+suite:test("-Test refuses a remote-url construct (strictly offline)", function()
   local e = fresh_env()
   local code, out = lib.run_zeta({ "-Test", "glib" }, e)
   lib.assert_eq(code, 1)
@@ -780,7 +845,7 @@ end)
 
 -- -Transcend tests
 
-suite:test("-Transcend upgrades packages to newer versions", function()
+suite:test("-Transcend upgrades constructs to newer versions", function()
   local e = fresh_env()
   -- Install v1.0
   lib.run_zeta({ "-Provide", "upgradable", "--pass" }, e)
@@ -802,7 +867,9 @@ end)
 
 suite:test("-Transcend announces the new dependents an upgrade pulls in", function()
   local e = fresh_env()
-  -- Install v1.0, which declares no dependency at all
+  -- Install v1.0, which declares no dependency at all (the repo may still
+  -- serve whatever the previous test left behind, so pin v1 first)
+  repo_write("upgradable/package.lua", upg_v1)
   lib.run_zeta({ "-Provide", "upgradable", "--pass" }, e)
   -- v2.0 demands hello, nothing on this system has ever seen it
   repo_write("upgradable/package.lua",
@@ -818,7 +885,7 @@ suite:test("-Transcend announces the new dependents an upgrade pulls in", functi
   -- the count only covers the constructs actually transcended
   local db = query_db(e.ZETA_ROOT)
   lib.assert_eq(db.get("upgradable").version, "2.0")
-  lib.assert_eq(db.kind("hello"), "dependency")
+  lib.assert_eq(db.kind("hello"), "dependent")
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
 end)
 
@@ -835,7 +902,7 @@ suite:test("-Transcend reports up-to-date when nothing to upgrade", function()
   lib.assert_contains(out, "all constructs are up to date")
 end)
 
-suite:test("-Transcend with no packages installed does nothing", function()
+suite:test("-Transcend with no constructs installed does nothing", function()
   local e = fresh_env()
   local code, out = lib.run_zeta({ "-Transcend", "--pass" }, e)
   lib.assert_eq(code, 0, out)
@@ -869,8 +936,8 @@ suite:test("-Transcend provides dependencies the new manifest adds", function()
   local db2 = query_db(e.ZETA_ROOT)
   lib.assert_eq(db2.get("upgradable").version, "2.0")
   lib.assert_eq(db2.get("upgradable").deps, { "app" })
-  lib.assert_eq(db2.kind("app"), "dependency")
-  lib.assert_eq(db2.kind("hello"), "dependency")
+  lib.assert_eq(db2.kind("app"), "dependent")
+  lib.assert_eq(db2.kind("hello"), "dependent")
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/app")))
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/hello")))
   -- Wired as dependents, so -Delete still sees who requires what.
@@ -948,7 +1015,7 @@ suite:test("-Transcend clears the back-reference of a dropped dependency", funct
 
   local db2 = query_db(e.ZETA_ROOT)
   lib.assert_eq(db2.get("app").version, "2.0")
-  lib.assert_eq(db2.kind("app"), "package", "an upgrade must not change the registry")
+  lib.assert_eq(db2.kind("app"), "construct", "an upgrade must not change the registry")
   lib.assert_eq(db2.get("app").deps, {})
   lib.assert_true(db2.is_installed("hello"), "a dropped dependency stays installed")
   lib.assert_eq(db2.reverse_dependents("hello"), {},
@@ -957,7 +1024,7 @@ end)
 
 -- Multi-ownership tests
 
-suite:test("two packages can own the same file without conflict", function()
+suite:test("two constructs can own the same file without conflict", function()
   local e = fresh_env()
   local code, out = lib.run_zeta({ "-Provide", "shared1", "shared2", "--pass" }, e)
   lib.assert_eq(code, 0, out)

@@ -1,6 +1,6 @@
 -- checksum.lua -- sha256 verification.
 --
--- Speed matters: a 100 MiB binary package hashes in a fraction of a second
+-- Speed matters: a 100 MiB binary construct hashes in a fraction of a second
 -- with a native tool but takes several seconds in pure Lua. We therefore
 -- prefer a system `sha256sum`/`shasum`/`openssl` binary when present (all
 -- produce the identical hex digest) and fall back to the bundled pure-Lua
@@ -68,7 +68,7 @@ function checksum.verify(file, expected, opts)
   end
   if got ~= expected then
     return nil, ("sha256 mismatch for %s:\n  expected %s\n  got      %s\n" ..
-      "I recommend you report this to package maintenance."):format(
+      "I recommend you report this to construct maintenance."):format(
       path.basename(file), expected, got)
   end
   return true, got

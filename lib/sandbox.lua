@@ -3,7 +3,7 @@
 -- This is the heart of Zeta's safety story. A manifest runs with NO access to
 -- io, os, require, package, load, loadstring, dofile, loadfile, debug, or any
 -- other escape hatch. It can only compute (tables, strings, math) and declare
--- an `install`/`build` function. The only way a package can touch the system
+-- an `install`/`build` function. The only way a construct can touch the system
 -- is through the `p` object Zeta hands to that function at install time --
 -- and every `p` method is audited Zeta code. A malicious package.lua simply
 -- cannot read or write a file or spawn a process on its own.

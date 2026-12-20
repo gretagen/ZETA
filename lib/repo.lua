@@ -3,13 +3,13 @@
 -- The client can consult several repositories at once, in order. Each
 -- repository has the same fixed and simple layout:
 --
---   <base>/packages/<name>/package.lua  -- per-package manifest
+--   <base>/packages/<name>/package.lua  -- per-construct manifest
 --   <base>/packages/index.lua           -- optional search index for -Localize
 --
 -- config.get().repos is the consultation list: fetch_manifest tries each
--- repository and the first to yield a valid manifest wins, so a package name
+-- repository and the first to yield a valid manifest wins, so a construct name
 -- present in an earlier repository shadows the same name in a later one.
--- Package names are sanitized before being spliced into URLs, so a name can
+-- Construct names are sanitized before being spliced into URLs, so a name can
 -- never escape the repository path ("../" traversal). Indexes from every
 -- repository are merged (first name wins) for -Localize, and each entry
 -- carries an optional `origin` label naming the artifact repository.
@@ -40,12 +40,12 @@ function repo.index_url()
   return path.join(repo.list()[1], "packages", "index.lua")
 end
 
--- Fetch and validate a package manifest, trying every configured repository
+-- Fetch and validate a construct manifest, trying every configured repository
 -- in order. Returns the first valid manifest or nil, err.
 function repo.fetch_manifest(name)
   name = path.sanitize_name(name)
   if not name then
-    return nil, ("invalid package name %q"):format(tostring(name))
+    return nil, ("invalid construct name %q"):format(tostring(name))
   end
   local repos = repo.list()
   local last_err
@@ -171,7 +171,43 @@ function repo.origin_from_url(url)
   return "unknown"
 end
 
--- Resolve artifact-repository origins for a list of package names when the
+-- The repositories ZETA trusts by name, as full origin labels (the zeta- prefix
+-- included). Hardcoded on purpose: a config file must never widen the trust set
+-- it is being checked against. Anything outside this set is third party and is
+-- refused by the install gate until `thirdparty = true` (see actions.lua).
+local TRUSTED_REPOS = {
+  ["zeta-index"] = true,
+  ["zeta-constructs"] = true,
+  ["zeta-providence"] = true,
+  ["zeta-nemesis"] = true,
+}
+repo.TRUSTED_REPOS = TRUSTED_REPOS
+
+function repo.is_trusted(label)
+  return TRUSTED_REPOS[label] == true
+end
+
+-- Origin label for the install header and the repository gate. nil means
+-- "no repository to vouch for": a payload on local disk, or a metapackage with
+-- no url at all -- neither is a third party, so neither is gated.
+--
+-- Locality is decided BEFORE the zeta- segment is read, because a scratch path
+-- like /tmp/zeta-suite-1234/... would otherwise look like a repository named
+-- zeta-suite-1234 (origin_from_url only looks at hosts after the zeta- check,
+-- which is right for -Localize's REPOSITORY column but wrong for a gate).
+-- zeta-<repo> labels stay in full so they match TRUSTED_REPOS; everything else
+-- falls through to origin_from_url (host, owner/repo, upstream).
+function repo.origin_label(url)
+  if type(url) ~= "string" or url == "" then return nil end
+  if url:match("^file://") or url:match("^/") or not url:match("^%a[%w+.-]*://") then
+    return nil
+  end
+  local z = url:match("zeta%-([%w_]+)")
+  if z then return "zeta-" .. z end
+  return repo.origin_from_url(url)
+end
+
+-- Resolve artifact-repository origins for a list of construct names when the
 -- index predates the `origin` field. Each name's manifest is searched across
 -- every configured repository (first hit wins), and the downloads run in
 -- parallel. Names that cannot be resolved map to "unknown" (never an error --

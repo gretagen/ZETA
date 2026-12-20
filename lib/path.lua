@@ -109,7 +109,7 @@ function path.symlink_escapes(rel, target)
   return not path.relative_inside(combined)
 end
 
--- Package/dependency names are used to build repo URLs and database paths,
+-- Construct/dependent names are used to build repo URLs and database paths,
 -- so they must be tightly constrained. This rejects anything containing "/",
 -- "..", leading dots, or any other character outside [A-Za-z0-9_.+-].
 function path.sanitize_name(name)
