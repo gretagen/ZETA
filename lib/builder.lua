@@ -669,11 +669,18 @@ function builder.commit_all(items, opts)
   local counts = { files = 0, symlinks = 0, dirs = 0 }
   local completed, schemas, failed = {}, false, nil
 
-  local function draw(final)
+  -- draw(state) -- repaint the counter row with the cursor state the row
+  -- should carry: "run" while entries are landing, "done" once the whole
+  -- transaction has, "fail" to freeze the last frame in red when it did not.
+  -- `drawn` records that something actually reached the terminal, so a
+  -- failure before the first repaint never invents a red row out of nothing.
+  local drawn = false
+  local function draw(state)
     if show_counter then
+      drawn = true
       -- Absolute, so the row reads the same way -Delete's paths do.
       local rel = live_rel and path.join(dest_root, live_rel)
-      commit.counter(settled + live, total_entries, final, rel)
+      commit.counter(settled + live, total_entries, state, rel)
     end
   end
 
@@ -681,7 +688,7 @@ function builder.commit_all(items, opts)
   local function around(fn)
     if show_counter then io.write("\r\27[K") end
     fn()
-    if show_counter then draw(false) end
+    if show_counter then draw("run") end
   end
 
   local function message(text)
@@ -730,7 +737,7 @@ function builder.commit_all(items, opts)
           on_progress = function(done, total, rel)
             live = done
             live_rel = rel
-            draw(false)
+            draw("run")
           end,
         })
       if not iok then
@@ -808,7 +815,7 @@ function builder.commit_all(items, opts)
         live = live + (p and tonumber(p[1] or "") or 0)
         if p and p[2] and p[2] ~= "" then live_rel = p[2] end
       end
-      draw(false)
+      draw("run")
 
       if #running > 0 then os.execute("sleep 0.1") end
     end
@@ -819,10 +826,14 @@ function builder.commit_all(items, opts)
   profile.close_sub()
 
   -- The transaction is over: settle the counter and summarize what landed.
+  -- A failure settles it too, but in place: the frame and the count it stopped
+  -- on stay on screen in red, so the row records where the transaction died
+  -- instead of being wiped right before the error message. When nothing ever
+  -- reached the terminal there is no row to freeze.
   if failed then
-    if show_counter then io.write("\r\27[K") end
+    if drawn then draw("fail") end
   else
-    draw(true)
+    draw("done")
   end
   if counts.files > 0 then
     log.commit(("- committed %d files to %s"):format(counts.files, dest_root))

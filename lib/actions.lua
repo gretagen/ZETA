@@ -1515,7 +1515,7 @@ local function delete_files(files, pkg_name, owner_index)
       -- path.join, not the `p` below: that one is scoped to the else-branch
       -- above and would resolve to a global here.
       io.write(("\r\27[K%s - deleted %s | %s entries ] %s"):format(
-        spinner.next_frame(),
+        spinner.frame("run"),
         del_paint("blue", tostring(done)),
         del_paint("cyan", tostring(total)),
         del_paint("dim", path.join(root, rel))))
@@ -1523,11 +1523,12 @@ local function delete_files(files, pkg_name, owner_index)
     end
   end
 
-  -- Final green count; replaces the live line.
+  -- Final green count; replaces the live line. The cursor settles with it:
+  -- green glyph, since every entry is gone.
 
   if show_progress then
     io.write(("\r\27[K%s - deleted %s | %s entries ]\n"):format(
-      spinner.next_frame(),
+      spinner.frame("done"),
       del_paint("green", tostring(total)),
       del_paint("cyan", tostring(total))))
     io.flush()

@@ -19,6 +19,7 @@
 local spinner = {}
 
 local path = require("path")
+local log = require("log")
 
 -- Captured before zeta.lua wraps io.write: the row writer has to bypass that
 -- wrapper or suspend/resume would re-enter themselves through it.
@@ -26,10 +27,22 @@ local raw_write = io.write
 
 spinner.CLASSIC = { "", "", "", "", "","" }
 
--- The progress-counter cycle, adapted from bash_loading_animations' BLA_box
--- (MIT, Silejonu) and shown bracketed. It is still called BRAILLE because it
--- started out as BLA_braille_whitespace; the frames changed, the name didn't.
-spinner.BRAILLE = { " ├ 󰵕", " ├ 󰵑", " ├ 󰵌", }
+-- The progress-counter cycle: Material Design Icons (Apache-2.0, patched
+-- into the terminal font by Nerd Fonts) showing the same axis glyph with its
+-- turn drawn around the next axis (x, y, z), so the spin travels one way.
+-- The set it replaced was mdi-axis-{x,y,z}-arrow, whose long arm swaps sides
+-- on every frame and read as jumping instead of looping. It is still called
+-- BRAILLE because it started out as BLA_braille_whitespace; the frames
+-- changed, the name didn't.
+spinner.BRAILLE = { "󰵌", "󰵕", "󰵑" }
+
+-- Settled cursor: mdi-axis-arrow, all three arms drawn the same. frame("done")
+-- paints it green once every package in the transaction has been provided.
+spinner.DONE_GLYPH = "󰵉"
+
+-- The branch carries no state colour: only the glyph after it turns green or
+-- red, so the row keeps its tree shape in every state.
+local BRANCH = " ├ "
 
 -- A bracketed meter derived from bash_loading_animations' BLA_metro (MIT,
 -- Silejonu): fills left-to-right, then starts over, on METRO_INTERVAL's tick.
@@ -46,10 +59,25 @@ local METRO_INTERVAL = 0.1
 -- what animates the glyph -- no background process of its own. The cycle is
 -- shared: -Provide and -Delete never run at once, and a multi-construct -Delete
 -- keeps animating across construct boundaries instead of restarting.
+--
+-- frame(state) -> the cursor, branch included:
+--   "run"  next frame of the cycle, uncoloured: the transaction is moving
+--   "done" the settled glyph, green: every package has been provided
+--   "fail" the frame "run" last drew, red and frozen: an error leaves the row
+--          on screen where it stopped instead of advancing it or wiping it
 local braille_i = 0
-function spinner.next_frame()
-  braille_i = braille_i % #spinner.BRAILLE + 1
-  return spinner.BRAILLE[braille_i]
+local last_glyph
+
+function spinner.frame(state)
+  state = state or "run"
+  if state == "run" then
+    braille_i = braille_i % #spinner.BRAILLE + 1
+    last_glyph = spinner.BRAILLE[braille_i]
+    return BRANCH .. last_glyph
+  elseif state == "done" then
+    return BRANCH .. log.paint("green", spinner.DONE_GLYPH)
+  end
+  return BRANCH .. log.paint("red", last_glyph or spinner.BRAILLE[1])
 end
 
 local tty

@@ -159,20 +159,26 @@ function commit.count_owned(staging, whitelist)
   return #collect_owned(staging, whitelist)
 end
 
--- counter(done, total, final, rel) -- the live progress line the batch commit
+-- counter(done, total, state, rel) -- the live progress line the batch commit
 -- redraws across the whole transaction: glyph, count, then the entry that was
--- just placed. Written in place, and settled with a newline when final -- the
--- path is a live detail, so it drops off the settled summary line. The braille
--- glyph leads so the row shows something is still moving between entries.
-function commit.counter(done, total, final, rel)
-  local n = paint(final and "green" or "blue", tostring(done))
+-- just placed. Written in place, and settled with a newline when the state is
+-- over -- the path is a live detail, so it drops off the settled summary line.
+-- The braille glyph leads so the row shows something is still moving between
+-- entries. state: "run" (live, glyph uncoloured), "done" (every package
+-- provided: glyph and count green) or "fail" (error: the last frame and the
+-- count stay on screen, both red, so the row records where the transaction
+-- stopped instead of being wiped).
+function commit.counter(done, total, state, rel)
+  state = state or "run"
+  local color = (state == "fail" and "red") or (state == "run" and "blue") or "green"
+  local n = paint(color, tostring(done))
   local tot = paint("cyan", tostring(total))
-  local g = spinner.next_frame()
-  local where = (not final and rel) and (" " .. paint("dim", rel)) or ""
-  if final then
-    io.write(("\r\27[K%s - provided %s | %s entries ]%s\n"):format(g, n, tot, where))
-  else
+  local g = spinner.frame(state)
+  local where = (state ~= "done" and rel) and (" " .. paint("dim", rel)) or ""
+  if state == "run" then
     io.write(("\r\27[K%s - provided %s | %s entries ]%s"):format(g, n, tot, where))
+  else
+    io.write(("\r\27[K%s - provided %s | %s entries ]%s\n"):format(g, n, tot, where))
   end
   io.flush()
 end
@@ -242,7 +248,7 @@ function commit.apply(staging, opts)
       local n = paint("blue", tostring(done))
       local tot = paint("cyan", tostring(total))
       io.write(("\r\27[K%s - provided %s | %s entries ] %s"):format(
-        spinner.next_frame(), n, tot, paint("dim", path.join(root, e.rel))))
+        spinner.frame("run"), n, tot, paint("dim", path.join(root, e.rel))))
       io.flush()
     end
     if verbose then
@@ -541,7 +547,7 @@ function commit.apply(staging, opts)
   if not batch and not verbose and total > 0 and use_tty then
     local n = paint("green", tostring(total))
     local tot = paint("cyan", tostring(total))
-    io.write(("\r\27[K%s - provided %s | %s entries ]\n"):format(spinner.next_frame(), n, tot))
+    io.write(("\r\27[K%s - provided %s | %s entries ]\n"):format(spinner.frame("done"), n, tot))
     io.flush()
   end
 
