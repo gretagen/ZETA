@@ -665,7 +665,9 @@ function commit.run_system_ops(opts)
       path.mkdir_p(path.dirname(ldconf))
       local f = io.open(ldconf, "w")
       if f then
-        f:write("/lib\n/usr/lib\n")
+        f:write("/usr/lib\n/lib\n")
+        -- swapped the dirs here because qt keeps crying at me
+        -- hmph! baka... it's not like I'm installed and don't work or anything....
         f:close()
       end
     end

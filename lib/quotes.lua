@@ -42,6 +42,7 @@ local quotes = {
     "Oh, look who finally decided to check for updates. Moron.",
     "Why are you looking at other distros, darling? Am I not enough for your system?",
     "What makes your constructs so authentic?",
+    "Error : quote not found",
   },
 
   delete = {
@@ -52,6 +53,10 @@ local quotes = {
     "We sometimes don't need things anymore.",
     "It's just data. It can always be unmade.",
     "Nothing personal, kid.",
+    "It's fine, they were useless anyway",
+    "What was even the point of providing if you're just going to delete it?",
+    "It's fine to get bored of things",
+    "Finally debloating your system  huh?",
     "Think before removing.",
     "With time, comes obsolescence.",
     "Sometimes we need to clean up.",
@@ -84,6 +89,8 @@ local quotes = {
     "noooo don't turn me into a ZETA quote - Silk",
     "You don't have to test with the garbage. It's garbage.",
     "Oh well. We have warehouses FULL of the things. Absolutely worthless. I'm happy to get rid of them.",
+    "Error : quote not found",
+
   },
 
   forget = {
@@ -103,6 +110,7 @@ local quotes = {
     "Memories are just pulses of electricity passing through cables.",
     "Clearing the cache. Like it was never cached at all.",
     "Administering Class-A amnestics to the package cache.",
+    "Error : quote not found",
   },
 
   list = {
@@ -137,6 +145,7 @@ local quotes = {
     "Hmph, looking over your installed apps again? You really have no life, do you?",
     "Fine, I'll print the list. Read it quickly and leave me alone!",
     "An array of life. Blooming.",
+    "Error : quote not found",    
   },
   
   default = {
@@ -146,6 +155,12 @@ local quotes = {
     "It's Haliade not Zerene!",
     "Zenith Energy Turbine Archiver, standing by.",
     "Thank you for using ZETA and HaliadeSYS!",
+    "These things are called CONSTRUCTS, not packages.",
+    "In case of implosion, look directly into implosion.",
+    "The square root of rope is string",
+    "Error : quote not found",
+    "Don't confuse constructs with packages (they're the same thing)",
+    "If the laws of Linux no longer apply in the future, God help you.",
     "MANKIND IS DEAD. PACKAGES ARE FUEL. ZETA IS FULL.",
     "Well these errands aren't gonna do themselves.",
     "And thus, today marks the day I sold my soul for a construct.",
@@ -205,6 +220,7 @@ local quotes = {
     "Ah, it's good to see you.",
     "It's highly probable that our luck will change, don't you agree?",
     "Hi there",
+    "Error : quote not found",
     },
 
   localize = {
@@ -230,6 +246,8 @@ local quotes = {
     "No matter where your packages are, dependencies are always connected.",
     "The boundary between local and remote is an illusion.",
     "The truth... you can never know... the truth...",
+    "Error : quote not found",
+
   },
 
   help = {
@@ -274,6 +292,8 @@ local quotes = {
    "Even Avianca's Wi-Fi is Faster!",
    "Temu ships faster than this..",
    "Hmphh... I'm so bored!!",
+   "Hey brokie, get a better router",
+   "Don't you have a couple bucks to spare for a better internet plan?",
    
   },
 
@@ -338,7 +358,9 @@ local quotes = {
   error = {
     "It's happening sooner than I expected.",
     "May god have mercy on you.",
+    "THAT'S WHAT MY LLM KEEPS TELLING ME! - nightlight",
     "Oh, you are kidding me.",	
+    "This situation is hopeless",
     "Nothing personal man",
     "You've got to be kidding.",
     "CONTAINMENT BREACH! WARNING! CONTAINMENT BREACH!",
@@ -501,7 +523,6 @@ local quotes = {
     "Can you explain to me what this is? : ",
     "Warning :",
     "Beware :",
-    
  },
    -- nooo gretagen why did remove the okay quotesss
    -- Because ugly output
@@ -517,6 +538,7 @@ local quotes = {
   	"Transaction completed!",
   	"Is that all?",
   	"YESSSSSSSSSSSSSSSSS!!!!!! YES YES YESSSS!!!", 
+  	"Look at you, sailing through the air like an eagle, piloting a blimp.", 
   	"Welp, my work's done here.",
   	"Looks like my work here is done",
   	"No problemo.", 
