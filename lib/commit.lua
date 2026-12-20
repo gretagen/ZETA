@@ -661,16 +661,20 @@ function commit.run_system_ops(opts)
     -- ld.so.conf only lists /usr/local/lib and /opt/lib; without these paths
     -- ldconfig cannot populate the cache for libraries installed by ZETA.
     local ldconf = path.join(r, "etc/ld.so.conf.d/00-usr.conf")
-    if not path.exists(ldconf) then
-      path.mkdir_p(path.dirname(ldconf))
+    path.mkdir_p(path.dirname(ldconf))
+    local want = "/usr/lib\n/lib\n" -- swapped the dirs here because qt keeps crying at me,  hmph! baka... it's not like I'm installed and don't work or anything..
+    local have
+    local rf = io.open(ldconf, "r")
+    if rf then have = rf:read("*a") rf:close() end
+    if have ~= want then
       local f = io.open(ldconf, "w")
       if f then
-        f:write("/usr/lib\n/lib\n")
-        -- swapped the dirs here because qt keeps crying at me
-        -- hmph! baka... it's not like I'm installed and don't work or anything....
+        f:write(want)
         f:close()
+        log.detail("etc/ld.so.conf.d/00-usr.conf rewritten")
       end
-    end
+    end        
+    -- I'm not going to lie, most of this stuff is here either because of QT, or because some packages do not work unless your do ldconfig
 
     -- Rebuild the shared library cache so newly installed libraries are found
     -- at runtime. ldconfig is idempotent and fast. For a non-host root this
