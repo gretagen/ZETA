@@ -3,7 +3,7 @@
 -- Distro-agnostic by construction: we detect curl or wget at runtime rather
 -- than assuming one exists, and plain local paths (or file:// URLs) are
 -- handled with a straight file copy so offline repositories and local
--- packages need no network at all.
+-- constructs need no network at all.
 
 local fetch = {}
 
@@ -30,7 +30,7 @@ local downloader
 --
 -- `--retry` deliberately omits `--retry-all-errors` so a plain 404 still
 -- fails immediately instead of being retried three times on the way to
--- "package not found".
+-- "construct not found".
 local CURL_FLAGS = "--connect-timeout 10 --retry 3 --retry-delay 1 "
   .. "--retry-max-time 60 --speed-limit 10240 --speed-time 30"
 local WGET_FLAGS = "--timeout=15 --tries=3 --waitretry=1 "
@@ -65,7 +65,7 @@ local quotes = require("quotes")
 -- equivalent. We pin the ref to refs/heads/main instead of the symbolic
 -- "HEAD": the raw CDN caches the HEAD ref and can serve stale content long
 -- after a push (observed: manifest fetched via /HEAD still had a previous
--- url). refs/heads/main is what the package manifests already use.
+-- url). refs/heads/main is what the construct manifests already use.
 function fetch.raw_github(url)
   url = url:gsub("^https?://www%.github%.com/", "https://github.com/")
   local owner, repo, rest = url:match("^https?://github%.com/([^/]+)/([^/]+)(.*)$")
@@ -171,7 +171,7 @@ local function draw_batch(done, total, last_name)
   batch_row_open = true
 end
 
--- End an open batch progress line so caller output (a staged package's
+-- End an open batch progress line so caller output (a staged construct's
 -- step lines) lands on a clean line; the next tick repaints the bar below
 -- it. No-op when no line is open, so piped output never gains a newline.
 function fetch.settle_row()
@@ -616,7 +616,7 @@ function fetch.get_parallel(items, opts)
 
   -- Bounded fan-out. A huge transaction used to fork every curl/wget of the
   -- batch at once -- on -Transcend that is one process, socket and stalled
-  -- connection per installed package, and the peak is exactly where a big
+  -- connection per installed construct, and the peak is exactly where a big
   -- run used to fall over.
   -- Precedence: ZETA_FETCH_JOBS (user override) > per-call opts.max_jobs >
   -- default 8. Payload batches pass a lower opts.max_jobs: measured against
@@ -810,7 +810,7 @@ function fetch.get_parallel(items, opts)
   -- path.alive/path.sleep instead of path.run(os.execute): system(3) blocks
   -- SIGINT, which is exactly where Ctrl+C used to be swallowed.
   while pid and path.alive(pid) do
-    -- Completions first: on_complete may stage a package, which takes a
+    -- Completions first: on_complete may stage a construct, which takes a
     -- while; the draws below repaint the bar on the tick after it.
     local worked = flush_local()
     if opts.on_complete then worked = drain() or worked end
@@ -844,7 +844,7 @@ function fetch.get_parallel(items, opts)
       batch_row_open = false
       log.detail(q)
     end
-    -- One queued (already-cached) package per idle tick: extraction
+    -- One queued (already-cached) construct per idle tick: extraction
     -- interleaves with the downloads without blocking their monitor.
     if opts.on_idle and not worked then
       opts.on_idle()

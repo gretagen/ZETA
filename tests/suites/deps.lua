@@ -1,5 +1,5 @@
 -- deps.lua suite -- dependency resolution: ordering, cycles, constraints,
--- installed-package short-circuiting, and memoization.
+-- installed-construct short-circuiting, and memoization.
 
 local lib = require("lib")
 local deps = require("deps")
@@ -30,7 +30,7 @@ local function resolve(target, c)
   return names
 end
 
-suite:test("leaf package resolves alone", function()
+suite:test("leaf construct resolves alone", function()
   lib.assert_eq(resolve("b", ctx({ b = manifest("b") })), { "b" })
 end)
 
@@ -109,7 +109,7 @@ suite:test("manifests are fetched once (memoized)", function()
   lib.assert_eq(calls, { "a" })
 end)
 
-suite:test("re-resolving a diamond fetches each package once", function()
+suite:test("re-resolving a diamond fetches each construct once", function()
   local tree = {
     a = manifest("a", { { name = "b" }, { name = "c" } }),
     b = manifest("b", { { name = "d" } }),
@@ -160,7 +160,7 @@ suite:test("resolve_many keeps dependency order regardless of root order", funct
 end)
 
 suite:test("an upgrade target is walked while a satisfied dep is skipped", function()
-  -- The -Transcend contract: packages this run replaces report no installed
+  -- The -Transcend contract: constructs this run replaces report no installed
   -- version, so they are planned like any other node, while deps that still
   -- satisfy their constraint are skipped as usual.
   local tree = {

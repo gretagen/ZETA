@@ -190,7 +190,7 @@ local function resolve_repos(cfg_file)
   return { "https://github.com/gretagen/zeta-index" }
 end
 
--- Resolve the commit pool size: how many packages may be "provided" at the
+-- Resolve the commit pool size: how many constructs may be "provided" at the
 -- same time. ZETA_JOBS (env) > config file `jobs` > default 2. The value
 -- "nproc" (or the nproc global in the config file) means every core.
 local function resolve_jobs(cfg_file)
@@ -201,7 +201,7 @@ local function resolve_jobs(cfg_file)
   return 2
 end
 
--- Packages -Solve must never reinstall. Replacing any of these under a running
+-- Constructs -Solve must never reinstall. Replacing any of these under a running
 -- system breaks processes already linked against the old build: reinstalling
 -- ncurses, for example, leaves every subsequent shell printing
 -- "no version information available" for the rest of the session -- and ZETA

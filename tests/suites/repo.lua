@@ -205,7 +205,7 @@ local function use_repos(...)
   return repos
 end
 
-suite:test("fetch_manifest finds a package in the first repository", function()
+suite:test("fetch_manifest finds a construct in the first repository", function()
   use_repos(REPO1, REPO2)
   local m = repo.fetch_manifest("alpha")
   lib.assert_true(m ~= nil)
@@ -225,7 +225,7 @@ suite:test("an earlier repository shadows a later one", function()
   lib.assert_eq(m.version, "1.0")
 end)
 
-suite:test("fetch_manifest reports when no repository has the package", function()
+suite:test("fetch_manifest reports when no repository has the construct", function()
   use_repos(REPO1, REPO2)
   local m, err = repo.fetch_manifest("ghost")
   lib.assert_nil(m)

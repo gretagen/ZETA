@@ -1,5 +1,5 @@
--- db.lua suite -- the installed-package database: metadata round-trip, file
--- lists, the packages/dependencies registries, dependents back-references,
+-- db.lua suite -- the installed-construct database: metadata round-trip, file
+-- lists, the constructs/dependents registries, dependents back-references,
 -- legacy migration, and deletion.
 
 local lib = require("lib")
@@ -27,8 +27,8 @@ suite:test("is_installed is false for an empty database", function()
   fresh()
   lib.assert_false(db.is_installed("nope"))
   lib.assert_eq(db.list(), {})
-  lib.assert_eq(db.list_packages(), {})
-  lib.assert_eq(db.list_dependencies(), {})
+  lib.assert_eq(db.list_constructs(), {})
+  lib.assert_eq(db.list_dependents(), {})
   lib.assert_nil(db.get("nope"))
   lib.assert_eq(db.files("nope"), {})
 end)
@@ -56,7 +56,7 @@ suite:test("files round-trip line by line", function()
   lib.assert_eq(db.files("libz"), { "usr/lib/libz.so", "usr/lib/libz.so.1" })
 end)
 
-suite:test("list is sorted and includes multiple packages", function()
+suite:test("list is sorted and includes multiple constructs", function()
   fresh()
   db.record("zlib", meta("zlib"), { "usr/lib/x" })
   db.record("abc", meta("abc"), { "usr/bin/x" })
@@ -75,28 +75,28 @@ suite:test("no .tmp files remain after record", function()
   lib.assert_eq(entries, { "files", "meta.lua" })
 end)
 
-suite:test("kind=dependency records into the dependencies registry", function()
+suite:test("kind=dependent records into the dependents registry", function()
   local root = fresh()
-  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependency" })
-  lib.assert_false(lib.exists(path.join(root, "var/db/zeta/packages", "hello")))
-  lib.assert_true(lib.exists(path.join(root, "var/db/zeta/dependencies", "hello")))
+  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependent" })
+  lib.assert_false(lib.exists(path.join(root, "var/db/zeta/constructs", "hello")))
+  lib.assert_true(lib.exists(path.join(root, "var/db/zeta/dependents", "hello")))
 end)
 
-suite:test("kind resolves packages vs dependencies", function()
+suite:test("kind resolves constructs vs dependents", function()
   fresh()
   db.record("glib", meta("glib", { deps = {} }), { "usr/lib/x" })
-  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependency" })
-  lib.assert_eq(db.kind("glib"), "package")
-  lib.assert_eq(db.kind("hello"), "dependency")
+  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependent" })
+  lib.assert_eq(db.kind("glib"), "construct")
+  lib.assert_eq(db.kind("hello"), "dependent")
   lib.assert_nil(db.kind("nope"))
-  lib.assert_eq(db.list_packages(), { "glib" })
-  lib.assert_eq(db.list_dependencies(), { "hello" })
+  lib.assert_eq(db.list_constructs(), { "glib" })
+  lib.assert_eq(db.list_dependents(), { "hello" })
   lib.assert_eq(db.list(), { "glib", "hello" })
 end)
 
 suite:test("add_dependent is idempotent and reverse_dependents reads the list", function()
   fresh()
-  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependency" })
+  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependent" })
   db.record("app", meta("app", { deps = {} }), { "usr/bin/app" })
   db.record("other", meta("other", { deps = {} }), { "usr/bin/other" })
   db.add_dependent("hello", "app")
@@ -115,7 +115,7 @@ end)
 
 suite:test("delete_dependent drops a dependent and leaves the rest", function()
   fresh()
-  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependency" })
+  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependent" })
   db.record("app", meta("app", { deps = {} }), { "usr/bin/app" })
   db.record("other", meta("other", { deps = {} }), { "usr/bin/other" })
   db.add_dependent("hello", "app")
@@ -127,7 +127,7 @@ end)
 
 suite:test("reverse_dependents skips stale references to deleted entries", function()
   fresh()
-  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependency" })
+  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependent" })
   db.record("app", meta("app", { deps = {} }), { "usr/bin/app" })
   db.record("gone", meta("gone", { deps = {} }), { "usr/bin/gone" })
   db.add_dependent("hello", "app")
@@ -138,14 +138,14 @@ end)
 
 suite:test("record preserves dependents on reinstall", function()
   fresh()
-  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependency" })
+  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependent" })
   db.add_dependent("hello", "app")
-  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependency" })
+  db.record("hello", meta("hello", { deps = {} }), { "usr/bin/hello" }, { kind = "dependent" })
   local m = db.get("hello")
   lib.assert_eq(m.dependents, { "app" })
 end)
 
-suite:test("legacy database is migrated into packages/ with dependents wired", function()
+suite:test("legacy database is migrated into constructs/ with dependents wired", function()
   local root = fresh()
   local sd = path.join(root, "var/db/zeta")
   local function legacy(name, deps)
@@ -160,22 +160,80 @@ suite:test("legacy database is migrated into packages/ with dependents wired", f
 
   db.list() -- triggers the lazy migration
 
-  lib.assert_eq(db.list_packages(), { "app", "libz" })
-  lib.assert_eq(db.list_dependencies(), {})
-  lib.assert_eq(db.kind("libz"), "package")
+  lib.assert_eq(db.list_constructs(), { "app", "libz" })
+  lib.assert_eq(db.list_dependents(), {})
+  lib.assert_eq(db.kind("libz"), "construct")
   lib.assert_eq(db.reverse_dependents("libz"), { "app" })
   lib.assert_false(lib.exists(path.join(sd, "app")))
   lib.assert_false(lib.exists(path.join(sd, "libz")))
+  lib.assert_true(lib.exists(path.join(sd, "constructs", "app")))
+  lib.assert_false(lib.exists(path.join(sd, "packages")))
 end)
 
-suite:test("delete deletes the package directory and metadata", function()
+suite:test("schema 1 state dir is renamed to constructs/ and dependents/", function()
+  local root = fresh()
+  local sd = path.join(root, "var/db/zeta")
+  path.mkdir_p(path.join(sd, "packages", "libz"))
+  path.mkdir_p(path.join(sd, "dependencies", "hello"))
+  lib.write(path.join(sd, "packages", "libz", "meta.lua"),
+    "return { name='libz', version='1.0', deps={}, installed_at=0 }\n")
+  lib.write(path.join(sd, "packages", "libz", "files"), "usr/lib/libz.so\n")
+  lib.write(path.join(sd, "dependencies", "hello", "meta.lua"),
+    "return { name='hello', version='1.0', deps={}, installed_at=0 }\n")
+  lib.write(path.join(sd, "dependencies", "hello", "files"), "usr/bin/hello\n")
+  lib.write(path.join(sd, ".migrated"), "schema = 1\n")
+
+  db.list() -- first db call for this state dir: triggers the rename
+
+  lib.assert_eq(db.list_constructs(), { "libz" })
+  lib.assert_eq(db.list_dependents(), { "hello" })
+  lib.assert_eq(db.kind("libz"), "construct")
+  lib.assert_eq(db.kind("hello"), "dependent")
+  lib.assert_false(lib.exists(path.join(sd, "packages")))
+  lib.assert_false(lib.exists(path.join(sd, "dependencies")))
+  lib.assert_true(lib.exists(path.join(sd, "constructs", "libz")))
+  lib.assert_true(lib.exists(path.join(sd, "dependents", "hello")))
+  local mf = io.open(path.join(sd, ".migrated"), "rb")
+  local marker = mf:read("*a"); mf:close()
+  lib.assert_true(marker:find("schema = 2", 1, true) ~= nil)
+end)
+
+suite:test("legacy dirs recreated after migration are merged back", function()
+  local root = fresh()
+  local sd = path.join(root, "var/db/zeta")
+  -- A complete, healthy schema-2 state, built by hand so this process has
+  -- not seen the state dir yet (the in-memory migration guard keys on it).
+  path.mkdir_p(path.join(sd, "constructs", "libz"))
+  lib.write(path.join(sd, "constructs", "libz", "meta.lua"),
+    "return { name='libz', version='1.0', deps={}, installed_at=0 }\n")
+  path.mkdir_p(path.join(sd, "dependents"))
+  lib.write(path.join(sd, ".migrated"), "schema = 2\n")
+  -- An old binary recreated the pre-rename dirs afterwards: one new entry
+  -- and one conflict against the existing constructs/libz.
+  path.mkdir_p(path.join(sd, "packages", "ghost"))
+  lib.write(path.join(sd, "packages", "ghost", "meta.lua"),
+    "return { name='ghost', version='1.0', deps={}, installed_at=0 }\n")
+  path.mkdir_p(path.join(sd, "packages", "libz"))
+  lib.write(path.join(sd, "packages", "libz", "meta.lua"),
+    "return { name='libz', version='9.9', deps={}, installed_at=0 }\n")
+
+  db.list() -- triggers the mixed-state merge
+
+  lib.assert_eq(db.kind("ghost"), "construct")
+  lib.assert_eq(db.kind("libz"), "construct")
+  lib.assert_eq(db.get("libz").version, "1.0") -- new copy won the conflict
+  lib.assert_false(lib.exists(path.join(sd, "packages")))
+  lib.assert_false(lib.exists(path.join(sd, "dependencies")))
+end)
+
+suite:test("delete deletes the construct directory and metadata", function()
   local root = fresh()
   db.record("gone", meta("gone"), { "usr/bin/gone" })
   lib.assert_true(db.is_installed("gone"))
   db.delete("gone")
   lib.assert_false(db.is_installed("gone"))
   lib.assert_eq(db.list(), {})
-  lib.assert_false(lib.exists(path.join(root, "var/db/zeta/packages", "gone")))
+  lib.assert_false(lib.exists(path.join(root, "var/db/zeta/constructs", "gone")))
 end)
 
 suite:test("db.get on a corrupt meta file returns nil", function()

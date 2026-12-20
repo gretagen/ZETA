@@ -55,14 +55,11 @@ local MIN_ARGS = {
 local LIST_CANON = {
   all = "all",
   constructs = "constructs",
-  packages = "constructs",
-  depends = "depends",
-  deps = "depends",
-  dependencies = "depends",
-  isolated = "wisolated",
+  dependents = "dependents",
+  isolated = "isolated",
   reserve = "isolated",
 }
-local LIST_NAMES = "constructs, depends, isolated, all"
+local LIST_NAMES = "constructs, dependents, isolated, all"
 
 -- Returns { command = <string>, args = {..}, flags = { pass, force, detail, silence, no_quote, isolate, allow_heavy, trust_thirdparty, jobs, dir, files_path, version } }.
 -- Returns nil, errmsg on any parse problem.

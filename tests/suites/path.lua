@@ -48,7 +48,7 @@ suite:test("symlink_escapes allows absolute targets, rejects escaping relative t
   lib.assert_false(path.symlink_escapes("usr/lib/x", ""))
 end)
 
-suite:test("sanitize_name accepts package names", function()
+suite:test("sanitize_name accepts construct names", function()
   for _, ok in ipairs({ "hello", "libz", "libffi", "pcre2-10.42", "a_b.c+d", "A-B_C.d+e" }) do
     lib.assert_eq(path.sanitize_name(ok), ok)
   end

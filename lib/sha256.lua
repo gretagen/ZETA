@@ -204,7 +204,7 @@ function sha256.sum(data)
   return ctx:hexdigest()
 end
 
--- Hash a file in 1 MiB chunks (bounded memory for large binary packages).
+-- Hash a file in 1 MiB chunks (bounded memory for large binary constructs).
 function sha256.file(filepath)
   local f, err = io.open(filepath, "rb")
   if not f then return nil, err end

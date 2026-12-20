@@ -37,14 +37,19 @@ suite:test("-List requires one known registry", function()
   lib.assert_contains(err, "specify a registry")
 
   bad({ "-List", "bogus" })
-  bad({ "-List", "constructs", "depends" })
+  bad({ "-List", "constructs", "dependents" })
 
   lib.assert_eq(parse({ "-List", "all" }).args, { "all" })
   lib.assert_eq(parse({ "-List", "constructs" }).args, { "constructs" })
-  lib.assert_eq(parse({ "-List", "packages" }).args, { "constructs" })
-  lib.assert_eq(parse({ "-List", "deps" }).args, { "depends" })
-  lib.assert_eq(parse({ "-List", "DEPENDENCIES" }).args, { "depends" })
+  lib.assert_eq(parse({ "-List", "dependents" }).args, { "dependents" })
+  lib.assert_eq(parse({ "-List", "DEPENDENTS" }).args, { "dependents" })
   lib.assert_eq(parse({ "-List", "reserve" }).args, { "isolated" })
+
+  -- the pre-rename aliases are gone
+  bad({ "-List", "packages" })
+  bad({ "-List", "deps" })
+  bad({ "-List", "dependencies" })
+  bad({ "-List", "depends" })
 end)
 
 suite:test("-h is an alias for help", function()

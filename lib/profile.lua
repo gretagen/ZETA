@@ -12,7 +12,7 @@
 --     here: it measures only this process's CPU time, and every phase we
 --     care about is dominated by children (tar, cp, curl, the commit
 --     workers).
---   * Durations accumulate per phase NAME, so a multi-package run
+--   * Durations accumulate per phase NAME, so a multi-construct run
 --     (`zeta -Provide a b`) reports one summed entry per phase instead of
 --     interleaved repeats.
 --   * Sub-phases (commit's count/pool) nest under the phase that is open

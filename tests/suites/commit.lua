@@ -1,5 +1,5 @@
 -- commit.lua suite -- the staging-to-root commit step: pre-flight validation,
--- cross-package file conflicts, symlink safety, and the optional files
+-- cross-construct file conflicts, symlink safety, and the optional files
 -- whitelist.
 
 local lib = require("lib")
@@ -82,7 +82,7 @@ suite:test("init-system and distro-identity paths are installed normally", funct
   lib.assert_true(found["etc/rc.conf"])
 end)
 
-suite:test("cross-package file conflict aborts unless forced", function()
+suite:test("cross-construct file conflict aborts unless forced", function()
   local root = fresh()
   db.record("A", meta("A"), { "usr/bin/shared" })
   os.execute("mkdir -p " .. path.quote(path.join(root, "usr/bin")))
@@ -99,7 +99,7 @@ suite:test("cross-package file conflict aborts unless forced", function()
   lib.assert_true(lib.exists(path.join(root, "usr/bin/b")))
 end)
 
-suite:test("a package may overwrite its own previously installed files", function()
+suite:test("a construct may overwrite its own previously installed files", function()
   local root = fresh()
   db.record("A", meta("A"), { "usr/bin/tool" })
   local s = path.join(root, "stage")
@@ -111,7 +111,7 @@ end)
 
 suite:test("files behind a dangling usr-merge symlink commit", function()
   local root = fresh()
-  -- filesystem package: usr-merge symlink, /usr/sbin does not exist yet
+  -- filesystem construct: usr-merge symlink, /usr/sbin does not exist yet
   os.execute("mkdir -p " .. path.quote(root .. "/usr"))
   os.execute("ln -s usr/sbin " .. path.quote(root .. "/sbin"))
 
@@ -129,7 +129,7 @@ end)
 
 suite:test("symlinks overwrite an existing file behind a usr-merge symlink", function()
   local root = fresh()
-  -- usr-merge layout like the filesystem package: /sbin -> usr/sbin
+  -- usr-merge layout like the filesystem construct: /sbin -> usr/sbin
   os.execute("mkdir -p " .. path.quote(root .. "/usr/sbin"))
   os.execute("ln -s usr/sbin " .. path.quote(root .. "/sbin"))
   -- A file already occupies the destination (e.g. a hand-placed binary).
@@ -152,7 +152,7 @@ end)
 
 suite:test("a stale directory is replaced by a packaged symlink", function()
   local root = fresh()
-  -- Stale real directory where the package ships a symlink (kbd's
+  -- Stale real directory where the construct ships a symlink (kbd's
   -- /usr/share/keymaps/ppc -> mac on machines provisioned with a
   -- dereferenced keymap tree).
   os.execute("mkdir -p " .. path.quote(root .. "/usr/share/keymaps/ppc"))
@@ -268,7 +268,7 @@ suite:test("bulk commit replaces a destination symlink, never writes through it"
   lib.write(path.join(root, "usr/lib/referent"), "REFERENT")
   os.execute("ln -s ../lib/referent " .. path.quote(root .. "/usr/bin/tool"))
 
-  -- The package ships a regular file at that path (plus enough entries to
+  -- The construct ships a regular file at that path (plus enough entries to
   -- go through the chunked bulk path).
   local s = path.join(root, "stage")
   os.execute("mkdir -p " .. path.quote(s .. "/usr/bin"))

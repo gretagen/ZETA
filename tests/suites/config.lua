@@ -141,16 +141,16 @@ suite:test("repos defaults to the single zeta-index repository", function()
   lib.assert_eq(cfg.repo, "https://github.com/gretagen/zeta-index")
 end)
 
--- do_not_solve: the packages -Solve must never reinstall. Replacing a base
+-- do_not_solve: the constructs -Solve must never reinstall. Replacing a base
 -- library under a running system leaves every later shell printing
 -- "no version information available", and ZETA shells out constantly.
-suite:test("do_not_solve defaults cover the packages that break a running system", function()
+suite:test("do_not_solve defaults cover the constructs that break a running system", function()
   load(nil)
   local s = config.get().do_not_solve
   for _, n in ipairs({ "glibc", "ncurses", "libtinfo", "bash", "gcc", "openssl" }) do
     lib.assert_true(s[n] == true, n .. " must be on the default do_not_solve list")
   end
-  lib.assert_nil(s.hello, "an ordinary package must not be protected")
+  lib.assert_nil(s.hello, "an ordinary construct must not be protected")
 end)
 
 suite:test("a do_not_solve table in the config file replaces the defaults", function()

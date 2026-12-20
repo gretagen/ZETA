@@ -1,6 +1,6 @@
--- builder.lua -- the `p` build-context API and the per-package install pipeline.
+-- builder.lua -- the `p` build-context API and the per-construct install pipeline.
 --
--- The `p` object is the ONLY interface a package's install/build function has
+-- The `p` object is the ONLY interface a construct's install/build function has
 -- to the system (the manifest sandbox removes io/os/require). Every method is
 -- audited Zeta code that logs verbosely and fails fast. Design notes:
 --
@@ -11,7 +11,7 @@
 --     by p:meson(...) executes inside build/.
 --   * The environment handed to every subprocess is minimal and sanitized --
 --     no distro-specific variables leak in.
---   * install_root is a DESTDIR-style staging dir. After the package runs,
+--   * install_root is a DESTDIR-style staging dir. After the construct runs,
 --     commit.apply() walks it; the relative path under install_root IS the
 --     recorded owned path, so nothing needs manual registration.
 
@@ -29,7 +29,7 @@ local spinner = require("spinner")
 local profile = require("profile")
 
 -- Minimal, deliberately small PATH for subprocesses. Build tools must be
--- declared as dependencies of the package; we never inherit a host PATH.
+-- declared as dependencies of the construct; we never inherit a host PATH.
 local BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 -- Cache filename suffix for a payload url. Multi-part suffixes must be kept
@@ -334,7 +334,7 @@ function builder.gc_tmp()
   local cfg = config.get()
   local tmp = cfg.tmp_dir
   if not tmp or tmp == "" then return end
-  -- Per-package staging/work trees, then the batch commit dirs and bulk
+  -- Per-construct staging/work trees, then the batch commit dirs and bulk
   -- shadow trees inside tmp_dir, then a root-level shadow from a run whose
   -- tmp_dir was on another filesystem. A missing start dir just makes find
   -- complain into /dev/null -- the other sweeps still run.
@@ -350,7 +350,7 @@ end
 
 -- stage_one(manifest, opts) -> staged
 --
--- Extract (or build) one package into a fresh staging tree and return the
+-- Extract (or build) one construct into a fresh staging tree and return the
 -- handle commit_all consumes: { stage = <dir>, work = <dir> }. Nothing
 -- outside the staging dirs is touched, so a failure here leaves the system
 -- exactly as it was. opts:
@@ -364,7 +364,7 @@ function builder.stage_one(manifest, opts)
   local cfg = config.get()
   local name = manifest.name
 
-  -- Optional architecture gate: a binary package may declare `arch` and will
+  -- Optional architecture gate: a binary construct may declare `arch` and will
   -- then refuse to install on a mismatched machine.
   if manifest.arch then
     local uname
@@ -470,8 +470,8 @@ end
 function builder.commit_record(manifest, rels, opts)
   opts = opts or {}
   if opts.record == false then
-    -- Dependency pulled into an isolated store: the files landed, but only
-    -- the owning package is registered (the store is deleted as a unit).
+    -- Dependent pulled into an isolated store: the files landed, but only
+    -- the owning construct is registered (the store is deleted as a unit).
     return
   end
   manifest.source = opts.source or "remote"
@@ -486,7 +486,7 @@ end
 -- -Delete knows what still requires it (covers deps installed earlier in this
 -- run AND deps that were already present). Isolated stores skip this: they are
 -- self-contained and deleted wholesale. Runs once, in plan order, after every
--- package is recorded: the pool completes packages out of order, and a
+-- construct is recorded: the pool completes constructs out of order, and a
 -- dependent must never be wired before its dependency is registered.
 function builder.commit_wire(items)
   for _, it in ipairs(items) do
@@ -600,8 +600,8 @@ end
 
 -- commit_all(items, opts) -> true | nil, errmsg
 --
--- Commit every staged package as ONE transaction: a single "committing files
--- to <root>" header and one live counter summed across every package's
+-- Commit every staged construct as ONE transaction: a single "committing files
+-- to <root>" header and one live counter summed across every construct's
 -- entries. Up to opts.jobs provides run at a time and the next starts as soon
 -- as a slot frees. The database writes and the dependents wiring stay in this
 -- process (single-threaded, so no two workers can race on the registries),
@@ -609,7 +609,7 @@ end
 -- run once at the very end.
 --
 -- When the counter settles: one aggregate file/symlink/dir summary, then the
--- list of what was provided (plan order; a package with announce = false is
+-- list of what was provided (plan order; a construct with announce = false is
 -- left out because the closing block announces it).
 --
 -- items: { { manifest, staged, kind, source, isolate_root, record, announce } }
@@ -629,7 +629,7 @@ function builder.commit_all(items, opts)
   -- before the first record, because db.record overwrites both with the new
   -- payload's entries. A fresh install reads an empty list (a couple of
   -- open()s each), and what the new payload no longer ships, or no longer
-  -- requires, is dropped at the end, once every package is recorded (see
+  -- requires, is dropped at the end, once every construct is recorded (see
   -- the sweeps below). Isolated stores are skipped: they are wiped whole
   -- before staging and never wire dependents.
   local old_files, old_deps = {}, {}
@@ -689,7 +689,7 @@ function builder.commit_all(items, opts)
     around(function() io.write(text) end)
   end
 
-  -- One package is fully placed: record it (parent-side, serialized), fold
+  -- One construct is fully placed: record it (parent-side, serialized), fold
   -- its numbers into the aggregate summary, and announce it right away --
   -- the stream itself shows the completion order.
   local function finish_item(it, rels, c)
@@ -718,7 +718,7 @@ function builder.commit_all(items, opts)
   end
 
   if jobs == 1 then
-    -- No pool: place and record in this process, one package at a time.
+    -- No pool: place and record in this process, one construct at a time.
     for _, it in ipairs(items) do
       if failed then break end
       local m = it.manifest
@@ -836,7 +836,7 @@ function builder.commit_all(items, opts)
   end
 
   -- Everything that will ever be on disk is on disk now: wire dependents in
-  -- plan order (every completed package is recorded) and run the deferred
+  -- plan order (every completed construct is recorded) and run the deferred
   -- system-wide operations exactly once.
   if #completed > 0 then
     builder.commit_wire(completed)
@@ -908,25 +908,25 @@ function builder.commit_all(items, opts)
   return true
 end
 
--- install(manifest, opts) -- the one-package pipeline: stage_one + commit_all
+-- install(manifest, opts) -- the one-construct pipeline: stage_one + commit_all
 -- with the pool disabled. Batch flows (actions._install / actions.transcend)
 -- drive the phases themselves so every payload is verified and staged before
--- the first file is committed; this wrapper is for single-package callers.
+-- the first file is committed; this wrapper is for single-construct callers.
 -- opts: { force, source, local_dir, kind, pre_fetched, verified,
 --         isolate_root, record, announce }
--- opts.kind is "package" for an explicit install or "dependency" for an
--- auto-installed dependency (see actions.lua); it decides which database
+-- opts.kind is "construct" for an explicit install or "dependent" for an
+-- auto-installed entry (see actions.lua); it decides which database
 -- registry the entry lands in.
 -- opts.pre_fetched is an optional path to an already-downloaded payload;
 -- when set, obtain_payload is skipped and the given path is used directly.
 -- opts.verified marks a pre_fetched payload as already sha256-verified (the
 -- batch flows check everything up front in verify_all).
 -- opts.isolate_root is an explicit install root (the /zeta/reserve store for
--- an isolated package). When set, files commit into that root instead of
+-- an isolated construct). When set, files commit into that root instead of
 -- config.root, and the host linker cache is left alone.
--- opts.record (default true) controls the database write: dependency installs
+-- opts.record (default true) controls the database write: dependent installs
 -- into an isolated store are not registered (the whole store is deleted as a
--- unit when the owning package is uninstalled).
+-- unit when the owning construct is uninstalled).
 function builder.install(manifest, opts)
   opts = opts or {}
   local staged = builder.stage_one(manifest, {
@@ -978,7 +978,7 @@ function builder.test(manifest, opts)
     local payload = obtain_payload(p, manifest, opts.local_dir)
 
     if manifest.archive then
-      -- Declarative binary package: extract straight into the staging root.
+      -- Declarative binary construct: extract straight into the staging root.
       log.step(("unpacking archive (strip=%d)"):format(manifest.archive.strip))
       local _, extract_err = archive.extract(payload, stage, {
         strip = manifest.archive.strip,
