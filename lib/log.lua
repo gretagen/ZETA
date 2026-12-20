@@ -16,11 +16,10 @@ local quiet = false
 -- only trims per-file noise, primarily to speed up slow terminals.
 local file_silent = false
 
--- Narration gate: step/detail chatter while a live progress row owns the
--- terminal line. A row is drawn with \r and no newline, so any print between
--- two redraws pushes it down and it repaints on the next line -- gating is
--- what lets the row genuinely rewrite in place. Only step/detail are gated:
--- error/warn/ok/info/abort stay live so a failure is never swallowed.
+-- Narration gate: step/detail chatter is suppressed while a live progress
+-- row owns the terminal line (see spinner.lua for the \r mechanics). Only
+-- step/detail are gated: error/warn/ok/info/abort stay live so a failure is
+-- never swallowed.
 local narration = true
 
 -- Settled before any non-gated output. Registered only while such a row is

@@ -847,19 +847,15 @@ end)
 
 suite:test("-Transcend upgrades constructs to newer versions", function()
   local e = fresh_env()
-  -- Install v1.0
   lib.run_zeta({ "-Provide", "upgradable", "--pass" }, e)
   local db = query_db(e.ZETA_ROOT)
   lib.assert_eq(db.get("upgradable").version, "1.0")
-  -- Update repo to serve v2.0
   repo_write("upgradable/package.lua",
     "return { name='upgradable', version='2.0', summary='upgrade test v2', url='"
       .. file_url(upg2_tar) .. "', sha256='" .. upg2_sha .. "', deps={}, archive={strip=1} }\n")
-  -- Run transcend
   local code, out = lib.run_zeta({ "-Transcend", "--pass" }, e)
   lib.assert_eq(code, 0, out)
   lib.assert_contains(out, "will transcend upgradable 1.0 to 2.0")
-  -- Verify updated
   local db2 = query_db(e.ZETA_ROOT)
   lib.assert_eq(db2.get("upgradable").version, "2.0")
   lib.assert_true(lib.exists(path.join(e.ZETA_ROOT, "usr/bin/upgradable")))

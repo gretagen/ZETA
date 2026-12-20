@@ -108,13 +108,11 @@ function archive.validate(entries)
 end
 
 -- Reject members that would land as BARE files at the destination root once
--- `strip` leading path components are removed. GNU tar's --strip-components
--- consumes the first `strip` components of each member name, so any regular
--- file or symlink whose raw name has `strip` or fewer path separators would
--- extract as a top-level file straight into the destination root (the
--- lead-in `./` counts as one component). This is exactly how perl-5.42.3's
--- 962 stray Pod::Man pages (*.0) ended up installed into /. Directories at
--- that depth are the stripped top-level directory itself and are allowed.
+-- `strip` leading path components are removed (any member whose raw name has
+-- `strip` or fewer separators extracts as a top-level file, the lead-in `./`
+-- counting as one component). This is exactly how perl-5.42.3's 962 stray
+-- Pod::Man pages (*.0) ended up installed into /. Directories at that depth
+-- are the stripped top-level directory itself and are allowed.
 -- Source-tarball unpacking passes strip=0 (see `p:unpack`) and is exempt.
 -- Returns true or nil, err. Set opts.allow_root_files on extract to opt out.
 local function check_root_files(entries, strip)

@@ -408,14 +408,11 @@ end
 
 -- Repository gate. Every construct in the plan is checked, not just the
 -- target: a dependency is downloaded and installed exactly like the target, so
--- it has to clear the same bar. Two switches, both read from the config file:
---   hunfree     accepts zeta-providence (heavy and proprietary payloads)
---   thirdparty  accepts any repository outside repo.is_trusted
--- Each has a one-shot counterpart on the command line
--- (--allow-heavy-and-proprietaryslop, --trust-thirdparty) that clears the
--- gate for this transaction only; the config file stays the way to switch a
--- machine off permanently. Either being set means the branch does not run at
--- all, so a bypass prints nothing.
+-- it has to clear the same bar. The hunfree/thirdparty switches and their
+-- defaults are documented in config.lua; each has a one-shot counterpart on
+-- the command line (--allow-heavy-and-proprietaryslop, --trust-thirdparty)
+-- that clears the gate for this transaction only. Either being set means
+-- the branch does not run at all, so a bypass prints nothing.
 -- The first construct that fails prints its refusal (log.warn, so it carries
 -- the warn bullet and quote) and stops the run; a flag set to true suppresses
 -- the message entirely. Returns true when the plan may be provided.

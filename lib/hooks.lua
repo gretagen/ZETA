@@ -70,7 +70,6 @@ end
 local function check_hook_safety(filepath)
   local root = config.get().root
 
-  -- Check the hook file itself.
   local uid, perms = path.stat_owner_and_perms(filepath)
   if not uid then
     return nil, ("could not stat hook %s"):format(filepath)
