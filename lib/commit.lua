@@ -671,7 +671,7 @@ function commit.run_system_ops(opts)
       if f then
         f:write(want)
         f:close()
-        log.detail("etc/ld.so.conf.d/00-usr.conf rewritten")
+        -- log.detail("etc/ld.so.conf.d/00-usr.conf rewritten") -- we don't need this line honestly, output looks garbage
       end
     end        
     -- I'm not going to lie, most of this stuff is here either because of QT, or because some packages do not work unless your do ldconfig
