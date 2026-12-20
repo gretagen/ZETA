@@ -370,6 +370,9 @@ local quotes = {
     "💀💀💀",
     "Warning : Hazardous Chemicals detected",
   	"Oh hell naw",
+  	"My mistake original gangster",
+  	"Counting or not counting zeta errors?",
+  	"OUUUUAERGGHHH - Kaiden fiterrer"
   	"WE DO NOT BREAK USERSPACE!",
   	"Big V isn't happy about this.",
   	"This is what happens when you confuse Zerene with Haliade",
