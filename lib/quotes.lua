@@ -362,6 +362,7 @@ local quotes = {
     "May god have mercy on you.",
     "THAT'S WHAT MY LLM KEEPS TELLING ME! - nightlight",
     "Oh, you are kidding me.",	
+    "He sacrifices... THE ROOK!!!!!!!",
     "This situation is hopeless",
     "Nothing personal man",
     "You've got to be kidding.",
