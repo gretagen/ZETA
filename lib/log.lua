@@ -141,6 +141,12 @@ function log.step(msg)
   print(paint("blue", "===󰽜 " .. msg))
 end
 
+function log.step_loud(msg)
+  if quiet then return end
+  settle()
+  print(paint("blue", "===󰽜 " .. msg))
+end
+
 function log.ok(msg, bullet)
   if quiet then return end
   settle()

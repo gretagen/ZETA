@@ -417,7 +417,7 @@ function builder.stage_one(manifest, opts)
         local top = p:unpack(payload, {})
         if top then p:cd(top) end
       end
-      log.step(("running install function for %s"):format(name))
+      log.step_loud(("running install function for %s"):format(name))
       manifest.install(p)
     end
 
@@ -425,7 +425,7 @@ function builder.stage_one(manifest, opts)
     -- extraction (ownership/mode fixes that staging cannot express, e.g.
     -- dbus-daemon-launch-helper root:messagebus 4750).
     if manifest.archive and manifest.install then
-      log.step(("running install hook for %s"):format(name))
+      log.step_loud(("running install hook for %s"):format(name))
       manifest.install(p)
     end
   end)
@@ -969,7 +969,7 @@ function builder.test(manifest, opts)
         local top = p:unpack(payload, {})
         if top then p:cd(top) end
       end
-      log.step(("running install function for %s"):format(name))
+      log.step_loud(("running install function for %s"):format(name))
       manifest.install(p)
     end
 
@@ -977,7 +977,7 @@ function builder.test(manifest, opts)
     -- extraction (ownership/mode fixes that staging cannot express, e.g.
     -- dbus-daemon-launch-helper root:messagebus 4750).
     if manifest.archive and manifest.install then
-      log.step(("running install hook for %s"):format(name))
+      log.step_loud(("running install hook for %s"):format(name))
       manifest.install(p)
     end
 
