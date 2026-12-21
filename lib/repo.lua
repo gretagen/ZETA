@@ -176,6 +176,8 @@ local TRUSTED_REPOS = {
   ["zeta-constructs"] = true,
   ["zeta-providence"] = true,
   ["zeta-nemesis"] = true,
+  ["zeta-monsters"] = true,
+  ["extra-generators"] = true,
 }
 
 function repo.is_trusted(label)
