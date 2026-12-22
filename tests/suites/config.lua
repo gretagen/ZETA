@@ -141,16 +141,16 @@ suite:test("repos defaults to the single zeta-index repository", function()
   lib.assert_eq(cfg.repo, "https://github.com/gretagen/zeta-index")
 end)
 
--- do_not_solve: the packages -Solve must never reinstall. Replacing a base
+-- do_not_solve: the constructs -Solve must never reinstall. Replacing a base
 -- library under a running system leaves every later shell printing
 -- "no version information available", and ZETA shells out constantly.
-suite:test("do_not_solve defaults cover the packages that break a running system", function()
+suite:test("do_not_solve defaults cover the constructs that break a running system", function()
   load(nil)
   local s = config.get().do_not_solve
   for _, n in ipairs({ "glibc", "ncurses", "libtinfo", "bash", "gcc", "openssl" }) do
     lib.assert_true(s[n] == true, n .. " must be on the default do_not_solve list")
   end
-  lib.assert_nil(s.hello, "an ordinary package must not be protected")
+  lib.assert_nil(s.hello, "an ordinary construct must not be protected")
 end)
 
 suite:test("a do_not_solve table in the config file replaces the defaults", function()
@@ -187,6 +187,45 @@ suite:test("do_not_solve falls back to the defaults when the key is absent", fun
 
   lib.assert_true(cfg.do_not_solve.glibc == true, "absent key keeps the defaults")
   lib.assert_true(cfg.do_not_solve.ncurses == true, "absent key keeps the defaults")
+
+  config.reset()
+end)
+
+-- hunfree / thirdparty (the repository gate switches)
+
+suite:test("hunfree and thirdparty default to false", function()
+  config.reset()
+  local cfg = config.load(nil)
+  lib.assert_false(cfg.hunfree, "hunfree stays closed without a config entry")
+  lib.assert_false(cfg.thirdparty, "thirdparty stays closed without a config entry")
+  config.reset()
+end)
+
+suite:test("the config file opens both gates", function()
+  local dir = lib.tmpdir("cfg-gates")
+  local file = path.join(dir, "configuration.lua")
+  local h = assert(io.open(file, "wb"))
+  h:write('return { hunfree = true, thirdparty = true }\n')
+  h:close()
+
+  config.reset()
+  config.set_config_file(file)
+  local cfg = config.load(nil)
+
+  lib.assert_true(cfg.hunfree, "config file value is kept")
+  lib.assert_true(cfg.thirdparty, "config file value is kept")
+
+  config.reset()
+end)
+
+suite:test("environment variables override the gate switches", function()
+  config.reset()
+  config.setenv("ZETA_HUNFREE", "true")
+  config.setenv("ZETA_THIRDPARTY", "1")
+  local cfg = config.load(nil)
+
+  lib.assert_true(cfg.hunfree, "ZETA_HUNFREE=true opens hunfree")
+  lib.assert_true(cfg.thirdparty, "ZETA_THIRDPARTY=1 opens thirdparty")
 
   config.reset()
 end)

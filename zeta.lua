@@ -11,16 +11,12 @@ local config = require("config")
 local actions = require("actions")
 local quotes = require("quotes")
 local spinner = require("spinner")
-local profile = require("profile")
 
--- Own the terminal. A live spinner row is drawn with \r and no trailing
--- newline, so output that lands on it glues to it ("Resolving dependencies /
--- .   dependency ..."). Suspend the row before every write and re-arm after;
--- the background loop redraws itself on its next tick.
---
--- spinner captured io.write when it was loaded above, so its own row writes
--- bypass this wrapper and cannot re-enter it. stderr is left alone: the
--- spinner is always stopped before any warn/error path runs.
+-- Own the terminal: suspend the spinner row around every write (see
+-- spinner.lua for why a \r row must not be printed over). spinner captured
+-- io.write when it was loaded above, so its own row writes bypass this
+-- wrapper and cannot re-enter it. stderr is left alone: the spinner is
+-- always stopped before any warn/error path runs.
 local _print, _write = print, io.write
 
 print = function(...)

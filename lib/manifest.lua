@@ -224,7 +224,7 @@ end
 
 -- A manifest fetched from <repo>/<name>/package.lua (or a local
 -- <pkgdir>/package.lua) must declare the name it was requested under, so a
--- repo can't serve a mismatched package.
+-- repo can't serve a mismatched construct.
 function manifest.check_name(m, expected)
   if m.name ~= expected then
     return nil, ("manifest declares name %q but was requested as %q"):format(m.name, expected)

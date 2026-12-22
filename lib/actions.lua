@@ -2,10 +2,10 @@
 -- resolution, the builder, and the database. All confirmation prompts honor
 -- the --pass flag (skip Y/N and proceed immediately).
 --
--- Install/delete commands accept one or more package names and operate on
+-- Install/delete commands accept one or more construct names and operate on
 -- each one in turn, stopping at the first hard failure. Installed state is
--- split into explicit "packages" and auto-installed "dependencies"; -Delete
--- warns about dependents and always cascades into orphaned dependencies
+-- split into explicit "constructs" and auto-installed "dependents"; -Delete
+-- warns about dependents and always cascades into orphaned dependents
 -- (nothing still required by another construct is ever touched).
 
 local actions = {}
@@ -73,9 +73,9 @@ Commands:
   -Transcend              Transcend all provided constructs to their latest versions
   -Delete <pkg>...        Delete constructs, dependents cascade with them
   -List <registry>        List installed constructs and dependents
-                          For listing, you must provide precisely 1 registery
-                          supported registeries : constructs, depends, isolated
-                          To show all registeries at once, use "all"
+                          For listing, you must provide precisely 1 registry
+                          supported registries: constructs, dependents, isolated
+                          To show all registries at once, use "all"
 
   -Localize <query>       Search the index of constructs
   -Test <pkg>             Verify a construct offline WITHOUT installing it
@@ -85,6 +85,16 @@ Commands:
 Flags:
   --pass                  Proceed immediately with an action
   --force                 Force an operation
+
+  --allow-heavy-and-proprietaryslop
+                          Provide heavy/proprietary constructs from
+                          zeta-providence this run only. Clears the hunfree
+                          gate for one transaction; `hunfree = true` in the
+                          configuration is the permanent switch. (I know the flag is long, it's to annoy you)
+  --trust-thirdparty      Provide constructs from repositories outside the
+                          trusted four this run only. Clears the third-party
+                          gate for one transaction; `thirdparty = true` in the
+                          configuration makes this obsolete.
 
   --silence               Suppress tar extraction file listings
   --isolate               With -Provide/-ReProvide/-LocalProvide: install into a
@@ -114,15 +124,14 @@ Configuration:
       verbose = false,
       quotes = false,
       jobs = nproc, -- every core (or a plain number)
-      -- Constructs -Solve never reinstalls. REPLACES the built-in list
-      -- (glibc, ncurses, bash, gcc, openssl, ...), so copy those names
-      -- first if you want to extend it rather than swap it out.
-      do_not_solve = { "glibc", "ncurses" },
+      do_not_solve = { "glibc", "ncurses" }, -- things to not solve
+      hunfree = false,     -- heavy/proprietary constructs from zeta-providence
+      thirdparty = false,  -- constructs from repositories outside the trusted four
     }
 
-Installed state is tracked in three registries under /var/db/zeta:
-  packages/<name>      every construct you installed explicitly
-  dependencies/<name>  constructs pulled in automatically as dependents
+Installed state is tracked in three registries in /var/db/zeta:
+  constructs/<name>    every construct you installed explicitly
+  dependents/<name>    constructs pulled in automatically as dependents
   isolated/<name>      constructs installed with --isolate (meta carries reserve_root)
 
 Environment:
@@ -137,6 +146,8 @@ Environment:
   ZETA_VERBOSE         Verbose output (1 or true to enable)          (default: false)
   ZETA_RESERVE         Isolated construct store location               (default: $ZETA_ROOT/zeta/reserve)
   ZETA_JOBS            Constructs provided at the same time (or "nproc")  (default: 2)
+  ZETA_HUNFREE         Allow heavy/proprietary zeta-providence payloads   (default: false)
+  ZETA_THIRDPARTY      Allow payloads from untrusted repositories         (default: false)
   ZETA_FETCH_JOBS      Concurrent downloads in one fetch batch        (default: 4 payloads, 8 manifests)
 
 Construct format (one package.lua per construct, returning a table):
@@ -148,10 +159,10 @@ Construct format (one package.lua per construct, returning a table):
     test=function(p) ... end,     -- optional verification hook for -Test
   }
 
--Test runs the package's full pipeline (fetch, checksum, unpack/build) into a
+-Test runs the construct's full pipeline (fetch, checksum, unpack/build) into a
 scratch directory and then runs its `test` hook when declared; without a hook
 it passes on payload integrity plus a non-empty staging tree. It is strictly
-offline and never installs anything or touches the package database.
+offline and never installs anything or touches the construct database.
 ]]
 
 function actions.help()
@@ -192,7 +203,7 @@ local function finish(done_line)
 	print(done_line)
 end
 
--- Post-install sanity check: run ldd over the package's binaries and report
+-- Post-install sanity check: run ldd over the construct's binaries and report
 -- any shared library that does not resolve. Non-fatal by design -- a missing
 -- library is a packaging problem to report, not a failed install.
 local function check_libraries(files, root)
@@ -229,21 +240,21 @@ local function check_libraries(files, root)
 		log.warn(("%d Library(ies) aren't unresolved, you may need to report to construct maintenance."):format(#unresolved))
 		print(("unresolved libraries: %s,"):format(table.concat(unresolved, ", ")))
 	else
-		log.ok("All libraries have been resolved.")
+		log.annoyance("All libraries have been resolved.")
 	end
 end
 
--- The database kind for a plan item: the explicit target becomes a package
--- unless it already lives as a dependency (a -ReProvide of a dependency stays
--- a dependency); every other item becomes a dependency unless it is already
--- an explicitly installed package (never demoted).
+-- The database kind for a plan item: the explicit target becomes a construct
+-- unless it already lives as a dependent (a -ReProvide of a dependent stays
+-- a dependent); every other item becomes a dependent unless it is already an
+-- explicitly installed construct (never demoted).
 
 local function plan_kind(item, target)
 	local cur = db.kind(item)
 	if item == target then
-		return (cur == "dependency") and "dependency" or "package"
+		return (cur == "dependent") and "dependent" or "construct"
 	end
-	return (cur == "package") and "package" or "dependency"
+	return (cur == "construct") and "construct" or "dependent"
 end
 
 -- The pre-target extract row: one line that rewrites in place while every
@@ -279,7 +290,7 @@ local function begin_extract_row(noun, total)
 	-- The row body: everything that follows the meter. `label` is nil for the
 	-- opening [ 0/N ] state so the line does not end in a space.
 	--
-	-- The progress number is cyan while dependencies land and green only once
+	-- The progress number is cyan while dependents land and green only once
 	-- every one of them has staged. Completion is passed in explicitly rather
 	-- than derived from `i >= total`: with a single dependency that test is
 	-- already true on the first (and only) iteration, which would turn the row
@@ -381,8 +392,8 @@ end
 
 -- Shared install flow for -Provide / -LocalProvide / -ReProvide / -Solve.
 -- flags.isolate: install into a self-contained store under the reserve dir
--- (package + full dependency closure), exposed through the profile bin dir.
--- flags.solve: reinstall a package's dependencies without touching the target.
+-- (construct + full dependency closure), exposed through the profile bin dir.
+-- flags.solve: reinstall a construct's dependencies without touching the target.
 -- In system mode only the target's direct dependencies are reinstalled; with
 -- --isolate the whole store is rebuilt as a unit (target included).
 --
@@ -394,19 +405,53 @@ end
 -- Resolve phase: everything up to (but excluding) the plan listing and the
 -- confirmation. Returns a job table, or nil plus a message the caller prints
 -- when resolution failed.
+
+-- Repository gate. Every construct in the plan is checked, not just the
+-- target: a dependency is downloaded and installed exactly like the target, so
+-- it has to clear the same bar. The hunfree/thirdparty switches and their
+-- defaults are documented in config.lua; each has a one-shot counterpart on
+-- the command line (--allow-heavy-and-proprietaryslop, --trust-thirdparty)
+-- that clears the gate for this transaction only. Either being set means
+-- the branch does not run at all, so a bypass prints nothing.
+-- The first construct that fails prints its refusal (log.warn, so it carries
+-- the warn bullet and quote) and stops the run; a flag set to true suppresses
+-- the message entirely. Returns true when the plan may be provided.
+local function gate_plan(plan, action, flags)
+	local cfg = config.get()
+	for _, item in ipairs(plan) do
+		local m = item.manifest
+		local label = repo.origin_label(m and m.url)
+		if label == "zeta-providence" and not cfg.hunfree and not flags.allow_heavy then
+			log.warn(("the construct %s-%s is hunfree, hunfree constructs come from %s, which means it is either very heavy, or proprietary software. To suppress this warning and proceed with whatever action you were trying to do, please set the \"hunfree\" variable to \"true\" in your ZETA configuration or nacelle, or pass the --allow-heavy-and-proprietaryslop flag."):format(
+				item.name, m.version, label))
+			return false
+		end
+		if label and not repo.is_trusted(label) and not cfg.thirdparty and not flags.trust_thirdparty then
+			log.warn(("the construct you are attempting to %s (%s-%s) is untrusted, as it comes from a third party repository ZETA does not acknowledge, for the safety and coherency of your system, it is recommended to use the official repositories instead of third party repositories, by trusting third party repositories, you acknowledge the fact that your system may be more sensitive to malware, and that Haliade maintenance will not be held responsible or accountable for any issues within any construct or anything caused by the construct coming from this (or any) third party repositories, if you wish to utilize this construct, set the \"thirdparty\" variable to \"true\" in your ZETA configuration or nacelle, or use the --trust-thirdparty flag.\n%s"):format(
+				action, item.name, m.version,
+				log.paint("red", "!! YOU HAVE BEEN WARNED. !!")))
+			return false
+		end
+	end
+	return true
+end
+
 local function resolve_install(name, flags, opts)
 	profile.mark("resolve")
 	local source = opts.source
+	-- The command that asked for this job, so the gate can name it back to the
+	-- user (-provide, -reprovide, -solve, -localprovide).
+	local action = opts.action or "provide"
 	local base = config.get().local_packages
 	local isolate = flags.isolate == true
 	local solve = flags.solve == true
-	-- -Solve (system) repairs a package by reinstalling only what it depends on
+	-- -Solve (system) repairs a construct by reinstalling only what it depends on
 	-- directly; an isolated store is a self-contained unit, rebuilt whole.
 	local direct_only = solve and not isolate
 
 	local fetch_manifest
 	if source == "local" then
-		-- Local packages resolve from the local tree; deps missing there fall
+		-- Local constructs resolve from the local tree; deps missing there fall
 		-- back to the remote repository, so mixed trees keep working.
 		fetch_manifest = function(n)
 			local m, err = manifest.load(path.join(base, n, "package.lua"))
@@ -428,7 +473,7 @@ local function resolve_install(name, flags, opts)
 	end
 
 	-- Prefetch all manifests in parallel (breadth-first discovery).
-	-- This replaces sequential per-package fetching with a single batch
+	-- This replaces sequential per-construct fetching with a single batch
 	-- download, significantly speeding up dependency resolution.
 
 	local manifest_cache = {}
@@ -488,7 +533,7 @@ local function resolve_install(name, flags, opts)
 				end
 			end
 			-- Multi-repo: the parallel prefetch only knows the first
-			-- repository, so any package that lives in a later one (or a
+			-- repository, so any construct that lives in a later one (or a
 			-- local tree) is resolved here serially before the next BFS
 			-- round. Manifests are tiny, so this only costs the missers.
 			for _, n in ipairs(batch) do
@@ -522,14 +567,14 @@ local function resolve_install(name, flags, opts)
 	local target_manifest
 	local ok, plan
 	if direct_only then
-		-- -Solve repairs the target by reinstalling only the packages
+		-- -Solve repairs the target by reinstalling only the constructs
 		-- it directly depends on. The target itself and everything deeper in
 		-- the tree are left untouched.
 		ok = true
 		plan = {}
 		target_manifest = cached_fetch_manifest(name)
 		if not target_manifest then
-			ok, plan = false, ("cannot resolve package %q"):format(name)
+			ok, plan = false, ("cannot resolve construct %q"):format(name)
 		else
 			-- Base libraries are never reinstalled from here: swapping them
 			-- under a running system is what makes every later shell print
@@ -581,16 +626,19 @@ local function resolve_install(name, flags, opts)
 			plan = {}, target_manifest = target_manifest }
 	end
 
-	-- Identify which repo the target package belongs to by inspecting the
-	-- manifest URL. The repo name lives in the path between the host and the
-	-- packages/ prefix: .../zeta-<kind>/.../<name>/package.lua
+	-- Which artifact repository the target's payload lives in: the listing
+	-- header shows it, the gate below decides whether the plan may be provided
+	-- at all. nil means a local payload or a metapackage -- nothing to vouch
+	-- for, nothing to warn about.
 	local origin
 	if target_manifest and target_manifest.url then
-		local repo_name = target_manifest.url:match("zeta%-([^/]+)")
-		if repo_name then
-			origin = "zeta-" .. repo_name
-			log.step("Core construct found at: " .. origin)
-		end
+		origin = repo.origin_label(target_manifest.url)
+	end
+
+	-- Refuse before anything is listed, fetched or installed. The gate prints
+	-- its own warning, so this path returns with no message to echo.
+	if not gate_plan(plan, action, flags) then
+		return nil
 	end
 
 	-- Isolated install: the store path is derived from the target's version.
@@ -639,7 +687,7 @@ end
 -- several targets only carry the construct count, because the blocks on
 -- screen already say which targets and which stores are involved. The count
 -- is the number of unique constructs the listing showed (shared
--- dependencies counted once).
+-- dependents counted once).
 local function confirm_msg(jobs, unique)
 	local n = #jobs
 	local first = jobs[1]
@@ -671,7 +719,7 @@ end
 -- Fetch, verify and staging are pipelined: every payload is verified and
 -- staged into tmp as soon as it lands, while its siblings are still
 -- downloading. Commit stays last, so nothing on disk is touched until every
--- package is staged, and every failure path discards every staged tree.
+-- construct is staged, and every failure path discards every staged tree.
 local function run_install(job, flags)
 	local name = job.name
 	local plan = job.plan
@@ -730,7 +778,7 @@ local function run_install(job, flags)
 		end
 	end
 
-	-- Stage one package into tmp while the batch is still downloading.
+	-- Stage one construct into tmp while the batch is still downloading.
 	-- The batch bar is settled first so step/ok output lands on a clean
 	-- line (it repaints below on the next tick); file chatter (tar -v)
 	-- stays off exactly as the extract row used to gate it. stage_one
@@ -766,7 +814,7 @@ local function run_install(job, flags)
 		end
 	end
 
-	-- One already-cached package per idle monitor tick.
+	-- One already-cached construct per idle monitor tick.
 	local function on_idle()
 		local item = table.remove(queue, 1)
 		if item and not staged[item.name] then
@@ -854,12 +902,12 @@ local function run_install(job, flags)
 	-- Phase 3: anything the pipeliner did not stage (payload-less deps,
 	-- queue leftovers) extracts behind the dependents row; usually none,
 	-- since deps stage during the download. Nothing commits until every
-	-- package is staged successfully.
+	-- construct is staged successfully.
 	--
-	-- Two phases, each with its own counter: the remaining dependencies
+	-- Two phases, each with its own counter: the remaining dependents
 	-- stage behind one row that rewrites in place, then the last archive
 	-- extracts alone with its member listing -- that final listing is the
-	-- package the user actually asked for. --silence still suppresses it.
+	-- construct the user actually asked for. --silence still suppresses it.
 	local unstaged_deps = {}
 	local total = #todo
 	for i = 1, total - 1 do
@@ -899,8 +947,6 @@ local function run_install(job, flags)
 		local last = todo[total]
 		local m = last.manifest
 		local payload = pre_fetched[last.name]
-		log.step(("Extracting %s... - [ 1/1 ]"):format(
-			payload and path.basename(payload) or (m.name .. "-" .. m.version)))
 		local sok, staged_item = pcall(builder.stage_one, m, {
 			local_dir = m._local_dir,
 			payload = payload,
@@ -914,7 +960,7 @@ local function run_install(job, flags)
 		staged[last.name] = staged_item
 	end
 
-	-- Phase 4: Commit and record each staged package. Up to N provides run at
+	-- Phase 4: Commit and record each staged construct. Up to N provides run at
 	-- a time; the next one starts as soon as a slot frees.
 	profile.mark("commit")
 	local commit_items = {}
@@ -991,9 +1037,11 @@ end
 local function install_batch(entries, flags)
 	local jobs = {}
 	for _, e in ipairs(entries) do
-		local job, err = resolve_install(e.name, flags, { source = e.source })
+		local job, err = resolve_install(e.name, flags, { source = e.source, action = e.action })
 		if not job then
-			log.error(err)
+			-- A gated plan already printed its own refusal (nil, no message);
+			-- a resolution failure comes back with a message to echo as an error.
+			if err then log.error(err) end
 			return 1
 		end
 		if #job.plan > 0 then
@@ -1044,14 +1092,7 @@ local function install_batch(entries, flags)
 	return 0
 end
 
--- A single name is just a batch of one, so the one-package flow keeps its
--- exact listing, prompt and receipt while a command given several names asks
--- once for all of them.
-function actions._install(name, flags, opts)
-	return install_batch({ { name = name, source = opts.source } }, flags)
-end
-
--- Shown when a normal (non-isolated) install targets a package that only
+-- Shown when a normal (non-isolated) install targets a construct that only
 -- exists as an isolated store: the two registries are separate, and the user
 -- must consciously drop the store before a system copy can replace it.
 local ISOLATED_CONFLICT_MSG = ("this construct has already been provided as isolated! "
@@ -1069,7 +1110,7 @@ function actions.provide(names, flags)
 			return 1
 		end
 		-- Isolated stores live in their own registry: a normal install of an
-		-- isolated package needs an explicit --force acknowledgment first.
+		-- isolated construct needs an explicit --force acknowledgment first.
 		if not flags.isolate and not flags.force and db.isolated(name) then
 			log.warn(ISOLATED_CONFLICT_MSG)
 		else
@@ -1085,7 +1126,7 @@ function actions.provide(names, flags)
 				local m = flags.isolate and db.isolated_meta(name) or db.get(name)
 				log.warn(("%s-%s has already been provided -- use -ReProvide instead, maybe you wanted to check if it was?"):format(name, m and m.version or "?"))
 			else
-				entries[#entries + 1] = { name = name, source = "remote" }
+				entries[#entries + 1] = { name = name, source = "remote", action = "provide" }
 			end
 		end
 	end
@@ -1095,7 +1136,8 @@ end
 function actions.reprovide(names, flags)
 	-- -ReProvide always reinstalls, so force is set for the whole batch
 	-- (the per-name checks below still read the caller's flags).
-	local iflags = { pass = flags.pass, force = true, isolate = flags.isolate }
+	local iflags = { pass = flags.pass, force = true, isolate = flags.isolate,
+		allow_heavy = flags.allow_heavy, trust_thirdparty = flags.trust_thirdparty }
 	local entries = {}
 	for _, raw in ipairs(names) do
 		local name = path.sanitize_name(raw)
@@ -1106,20 +1148,21 @@ function actions.reprovide(names, flags)
 		if not flags.isolate and not flags.force and db.isolated(name) then
 			log.warn(ISOLATED_CONFLICT_MSG)
 		else
-			entries[#entries + 1] = { name = name, source = "remote" }
+			entries[#entries + 1] = { name = name, source = "remote", action = "reprovide" }
 		end
 	end
 	return install_batch(entries, iflags)
 end
 
--- -Solve repairs a package by reinstalling its direct dependencies.
--- In system mode the target is left untouched; with --isolate the package's
+-- -Solve repairs a construct by reinstalling its direct dependencies.
+-- In system mode the target is left untouched; with --isolate the construct's
 -- self-contained store is rebuilt whole, target included.
 function actions.solve(names, flags)
 	local isolate = flags.isolate == true
 	-- A repair reinstalls what it walks over: force for the whole batch, and
 	-- solve marks the direct-dependencies-only plan.
-	local iflags = { pass = flags.pass, force = true, isolate = isolate, solve = true }
+	local iflags = { pass = flags.pass, force = true, isolate = isolate, solve = true,
+		allow_heavy = flags.allow_heavy, trust_thirdparty = flags.trust_thirdparty }
 	local entries = {}
 	for _, raw in ipairs(names) do
 		local name = path.sanitize_name(raw)
@@ -1157,7 +1200,7 @@ function actions.solve(names, flags)
 			log.error(("%s is on the do-not-solve list; replacing it under a running system destabilises every linked process (use -ReProvide %s if you really mean to)"):format(name, name))
 			return 1
 		end
-		entries[#entries + 1] = { name = name, source = "remote" }
+		entries[#entries + 1] = { name = name, source = "remote", action = "solve" }
 	end
 	return install_batch(entries, iflags)
 end
@@ -1183,7 +1226,7 @@ function actions.localprovide(names, flags)
 				local m = flags.isolate and db.isolated_meta(name) or db.get(name)
 				log.warn(("%s-%s has already been provided, you should -ReProvide instead, maybe you just wanted to check if it was?"):format(name, m and m.version or "?"))
 			else
-				entries[#entries + 1] = { name = name, source = "local" }
+				entries[#entries + 1] = { name = name, source = "local", action = "localprovide" }
 			end
 		end
 	end
@@ -1222,43 +1265,44 @@ local function print_isolated_section(names)
 	end
 end
 
--- -List <registry> action: constructs | depends | isolated | all, they are all
+-- -List <registry> action: constructs | dependents | isolated | all, they are all
 -- resolved by cli.parse against  LIST_CANON (in lib/cli.lua). A named
 -- registry always prints its header, even at (0), so the command answers
 -- visibly; `all` keeps the historic behavior of skipping empty sections.
 function actions.list(args)
 	local which = args[1]
 	if which == "all" then
-		local packages = db.list_packages()
-		local dependencies = db.list_dependencies()
+		local constructs = db.list_constructs()
+		local dependents = db.list_dependents()
 		local isolated = db.list_isolated()
-		if #packages == 0 and #dependencies == 0 and #isolated == 0 then
+		if #constructs == 0 and #dependents == 0 and #isolated == 0 then
 			log.info("no constructs provided")
 			return 0
 		end
 		local first = true
-		if #packages > 0 then
-			print_section(("CONSTRUCTS (%d)"):format(#packages), packages)
+		if #constructs > 0 then
+			print_section(("CONSTRUCTS (%d)"):format(#constructs), constructs)
 			first = false
 		end
-		if #dependencies > 0 then
+		if #dependents > 0 then
 			if not first then print("") end
-			print_section(("DEPENDENTS (%d)"):format(#dependencies), dependencies)
+			print_section(("DEPENDENTS (%d)"):format(#dependents), dependents)
 			first = false
 		end
 		if #isolated > 0 then
 			if not first then print("") end
 			print_isolated_section(isolated)
+			first = false
 		end
 		return 0
 	end
 	if which == "constructs" then
-		local names = db.list_packages()
+		local names = db.list_constructs()
 		print_section(("CONSTRUCTS (%d)"):format(#names), names)
-	elseif which == "depends" then
-		local names = db.list_dependencies()
+	elseif which == "dependents" then
+		local names = db.list_dependents()
 		print_section(("DEPENDENTS (%d)"):format(#names), names)
-	else -- "isolated"; cli.parse guarantees the value is Ubuntu's company (get it, cuz of canonical?)
+	else -- "isolated"
 		local names = db.list_isolated()
 		print_isolated_section(names)
 	end
@@ -1277,7 +1321,7 @@ function actions.localize(query)
 	end
 
 	-- Newer indexes carry a per-entry `origin`. When absent (older index),
-	-- resolve it from each package's manifest url in one batched pass so the
+	-- resolve it from each construct's manifest url in one batched pass so the
 	-- REPO column is always filled.
 	local missing = {}
 	for _, m in ipairs(matches) do
@@ -1294,7 +1338,7 @@ function actions.localize(query)
 		end
 	end
 
-	-- Size columns to the actual rows: package names (e.g.
+	-- Size columns to the actual rows: construct names (e.g.
 	-- nix-declarative-helper) and repository labels (e.g. declarative-plugins)
 	-- can exceed the historical fixed widths, which would push SUMMARY out of
 	-- line.
@@ -1335,7 +1379,7 @@ function actions.test(name, flags)
 		local dir = path.join(base, n)
 		local m, err = manifest.load(path.join(dir, "package.lua"))
 		if not m then
-			return nil, ("package %q not found in local tree %s (offline test, no remote fallback)"):format(n, base)
+			return nil, ("construct %q not found in local tree %s (offline test, no remote fallback)"):format(n, base)
 		end
 		local ok, cerr = manifest.check_name(m, n)
 		if not ok then
@@ -1382,7 +1426,7 @@ function actions.test(name, flags)
 end
 
 -- System directories that must never be deleted. This is a safety net: even
--- if a package's file list contains these paths (due to legacy record-keeping),
+-- if a construct's file list contains these paths (due to legacy record-keeping),
 -- delete_files will refuse to unlink or rmdir them.
 -- One list, shared with commit.drop_stale.
 -- DO NOT DELETE THE PROTECTED DIRECTORIES UNLESS YOU WANT TO DESTROY YO SHI
@@ -1460,8 +1504,8 @@ local function delete_files(files, pkg_name, owner_index)
     if show_progress then
       -- path.join, not the `p` below: that one is scoped to the else-branch
       -- above and would resolve to a global here.
-      io.write(("\r\27[K%s - [ deleted %s | %s entries ] %s"):format(
-        spinner.next_frame(),
+      io.write(("\r\27[K%s - deleted %s | %s entries ] %s"):format(
+        spinner.frame("run"),
         del_paint("blue", tostring(done)),
         del_paint("cyan", tostring(total)),
         del_paint("dim", path.join(root, rel))))
@@ -1469,11 +1513,12 @@ local function delete_files(files, pkg_name, owner_index)
     end
   end
 
-  -- Final green count; replaces the live line.
+  -- Final green count; replaces the live line. The cursor settles with it:
+  -- green glyph, since every entry is gone.
 
   if show_progress then
-    io.write(("\r\27[K%s - [ deleted %s | %s entries ]\n"):format(
-      spinner.next_frame(),
+    io.write(("\r\27[K%s - deleted %s | %s entries ]\n"):format(
+      spinner.frame("done"),
       del_paint("green", tostring(total)),
       del_paint("cyan", tostring(total))))
     io.flush()
@@ -1505,7 +1550,7 @@ local function remaining_dependents(name, planned)
   return out
 end
 
--- Determine the transitive set of dependency-kind entries that would
+-- Determine the transitive set of dependent-kind entries that would
 -- become orphaned if everything in `planned` were deleted.  `seed` gives the
 -- starting deletion order (the explicit targets, dependents first).  Returns
 -- two values: the full deletion order (seed then cascaded deps) and a table
@@ -1523,7 +1568,7 @@ local function resolve_cascade(planned, seed)
     local n = order[i]
     local m = db.get(n)
     for _, dep in ipairs(m and m.deps or {}) do
-    if db.kind(dep) == "dependency" and dep ~= "base" and not planned[dep] then
+    if db.kind(dep) == "dependent" and dep ~= "base" and not planned[dep] then
         local rd = remaining_dependents(dep, planned)
         if #rd == 0 then
           planned[dep] = true
@@ -1537,7 +1582,7 @@ local function resolve_cascade(planned, seed)
   end
   return order, skip
 end
--- -Delete --isolate: delete isolated stores wholesale. Each isolated package
+-- -Delete --isolate: delete isolated stores wholesale. Each isolated construct
 -- is a self-contained environment, so deleting any member (there is only the
 -- target registered anyway) deletes the whole store: profile wrappers first,
 -- then the store directory, then the registry entry.
@@ -1655,7 +1700,7 @@ function actions.delete(names, flags)
     end
   end
 
-  -- 4) Cascade into orphaned dependencies: dependency-kind entries whose
+  -- 4) Cascade into orphaned dependents: dependent-kind entries whose
   -- remaining dependents run dry go with the plan; anything still required
   -- by a construct outside it is kept and reported below. Explicit
   -- constructs aren't cascaded.
@@ -1664,7 +1709,7 @@ function actions.delete(names, flags)
   -- 5) Build the full deletion plan. One ownership index for the whole
   -- transaction: every shared-file check becomes a hash lookup instead of a
   -- full database rescan per file (which dominated deletion time on large
-  -- packages).
+  -- constructs).
   local owner_index = db.file_owner_index()
   local root = config.get().root
 
@@ -1697,7 +1742,7 @@ function actions.delete(names, flags)
     return 0
   end
 
-  -- 6) Print the plan: a package header plus every file that will actually
+  -- 6) Print the plan: a construct header plus every file that will actually
   -- change (mirrors "will provide" lines). Shared files are listed as keep --
   -- they survive the deletion. The whole listing is built as one string and
   -- printed in a single write: thousands of print() calls would drag on slow
@@ -1858,7 +1903,7 @@ function actions.transcend(flags)
 			end
 		end
 		-- Multi-repo: the parallel pass only knows the first repository.
-		-- Resolve anything it missed (a package living in a later
+		-- Resolve anything it missed (a construct living in a later
 		-- repository) serially so -Transcend can still upgrade it.
 		for _, name in ipairs(installed) do
 			if installed_info[name] and not manifest_cache[name] then
@@ -2090,7 +2135,7 @@ function actions.transcend(flags)
 	profile.mark("extract")
 
 	-- Phase 4: Extract and build every upgrade into its staging tree. Nothing
-	-- commits until every package has been staged successfully.
+	-- commits until every construct has been staged successfully.
 	--
 	-- Same shape as the install flow: the upgrades stage behind one row that
 	-- rewrites in place, then the last one extracts with its member listing.
@@ -2122,8 +2167,6 @@ function actions.transcend(flags)
 	if total > 0 then
 		local last = plan[total]
 		local payload = pre_fetched[last.name]
-		log.step(("Extracting %s... - [ 1/1 ]"):format(
-			payload and path.basename(payload) or (last.name .. "-" .. last.manifest.version)))
 		local sok, staged_item = pcall(builder.stage_one, last.manifest, {
 			payload = payload,
 			verified = true,
@@ -2145,10 +2188,10 @@ function actions.transcend(flags)
 			manifest = item.manifest,
 			staged = staged[item.name],
 			source = "remote",
-			-- An upgrade keeps the registry it already lives in; a dependency
+			-- An upgrade keeps the registry it already lives in; a dependent
 			-- this run introduces has no entry yet and lands in the
-			-- dependency registry, like any auto-installed dep.
-			kind = db.kind(item.name) or "dependency",
+			-- dependents registry, like any auto-installed dep.
+			kind = db.kind(item.name) or "dependent",
 		}
 	end
 	local cok, cerr = builder.commit_all(commit_items, {
@@ -2162,7 +2205,7 @@ function actions.transcend(flags)
 	end
 
 	-- Library resolution check for every construct that landed (upgrades and
-	-- freshly provided dependencies alike) and shipped binaries. Non-fatal.
+	-- freshly provided dependents alike) and shipped binaries. Non-fatal.
 	for _, item in ipairs(plan) do
 		check_libraries(db.files(item.name), config.get().root)
 	end

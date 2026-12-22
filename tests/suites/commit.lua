@@ -1,5 +1,5 @@
 -- commit.lua suite -- the staging-to-root commit step: pre-flight validation,
--- cross-package file conflicts, symlink safety, and the optional files
+-- cross-construct file conflicts, symlink safety, and the optional files
 -- whitelist.
 
 local lib = require("lib")
@@ -33,10 +33,6 @@ local function simple_stage(root, name)
   lib.write(path.join(s, "usr/lib/liba.so"), "ELF-stub")
   os.execute("ln -s liba.so " .. path.quote(s .. "/usr/lib/liba.so.1"))
   return s
-end
-
-local function root_of()
-  return require("config").get().root
 end
 
 suite:test("commits files, symlinks, and dirs", function()
@@ -82,7 +78,7 @@ suite:test("init-system and distro-identity paths are installed normally", funct
   lib.assert_true(found["etc/rc.conf"])
 end)
 
-suite:test("cross-package file conflict aborts unless forced", function()
+suite:test("cross-construct file conflict aborts unless forced", function()
   local root = fresh()
   db.record("A", meta("A"), { "usr/bin/shared" })
   os.execute("mkdir -p " .. path.quote(path.join(root, "usr/bin")))
@@ -99,7 +95,7 @@ suite:test("cross-package file conflict aborts unless forced", function()
   lib.assert_true(lib.exists(path.join(root, "usr/bin/b")))
 end)
 
-suite:test("a package may overwrite its own previously installed files", function()
+suite:test("a construct may overwrite its own previously installed files", function()
   local root = fresh()
   db.record("A", meta("A"), { "usr/bin/tool" })
   local s = path.join(root, "stage")
@@ -111,7 +107,7 @@ end)
 
 suite:test("files behind a dangling usr-merge symlink commit", function()
   local root = fresh()
-  -- filesystem package: usr-merge symlink, /usr/sbin does not exist yet
+  -- filesystem construct: usr-merge symlink, /usr/sbin does not exist yet
   os.execute("mkdir -p " .. path.quote(root .. "/usr"))
   os.execute("ln -s usr/sbin " .. path.quote(root .. "/sbin"))
 
@@ -129,7 +125,7 @@ end)
 
 suite:test("symlinks overwrite an existing file behind a usr-merge symlink", function()
   local root = fresh()
-  -- usr-merge layout like the filesystem package: /sbin -> usr/sbin
+  -- usr-merge layout like the filesystem construct: /sbin -> usr/sbin
   os.execute("mkdir -p " .. path.quote(root .. "/usr/sbin"))
   os.execute("ln -s usr/sbin " .. path.quote(root .. "/sbin"))
   -- A file already occupies the destination (e.g. a hand-placed binary).
@@ -148,6 +144,28 @@ suite:test("symlinks overwrite an existing file behind a usr-merge symlink", fun
   -- Regexp tied to: uutils-coreutils ln 0.13 cannot -f-replace an existing
   -- destination under a symlinked parent (ENOTDIR instead of unlinking), so
   -- commit deletes the old entry before linking.
+end)
+
+suite:test("a stale directory is replaced by a packaged symlink", function()
+  local root = fresh()
+  -- Stale real directory where the construct ships a symlink (kbd's
+  -- /usr/share/keymaps/ppc -> mac on machines provisioned with a
+  -- dereferenced keymap tree).
+  os.execute("mkdir -p " .. path.quote(root .. "/usr/share/keymaps/ppc"))
+  lib.write(path.join(root, "usr/share/keymaps/ppc/stale.map"), "old")
+
+  local s = path.join(root, "stage")
+  os.execute("mkdir -p " .. path.quote(s .. "/usr/share/keymaps/mac"))
+  lib.write(path.join(s, "usr/share/keymaps/mac/us.map"), "new")
+  os.execute("ln -s mac " .. path.quote(s .. "/usr/share/keymaps/ppc"))
+
+  local owned = commit.apply(s, { pkg_name = "kbd" })
+  lib.assert_true(lib.is_symlink(path.join(root, "usr/share/keymaps/ppc")),
+    "stale directory must be replaced by the packaged symlink")
+  lib.assert_eq(path.readlink(path.join(root, "usr/share/keymaps/ppc")), "mac")
+  lib.assert_false(lib.exists(path.join(root, "usr/share/keymaps/ppc/stale.map")),
+    "stale directory content must not survive at the live path")
+  lib.assert_true(lib.exists(path.join(root, "usr/share/keymaps/mac/us.map")))
 end)
 
 suite:test("library symlinks commit after their target files", function()
@@ -246,7 +264,7 @@ suite:test("bulk commit replaces a destination symlink, never writes through it"
   lib.write(path.join(root, "usr/lib/referent"), "REFERENT")
   os.execute("ln -s ../lib/referent " .. path.quote(root .. "/usr/bin/tool"))
 
-  -- The package ships a regular file at that path (plus enough entries to
+  -- The construct ships a regular file at that path (plus enough entries to
   -- go through the chunked bulk path).
   local s = path.join(root, "stage")
   os.execute("mkdir -p " .. path.quote(s .. "/usr/bin"))

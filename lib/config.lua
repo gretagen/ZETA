@@ -12,6 +12,12 @@
 -- (single URL, kept so existing setups keep working), a `repos = { ... }`
 -- table in the config file, or a single `repo = "..."` string there.
 -- Defaults to the single zeta-index repository.
+--
+-- `hunfree` and `thirdparty` are the two repository-gate switches: hunfree
+-- accepts heavy/proprietary constructs from zeta-providence, thirdparty
+-- accepts constructs from any repository outside the trusted four (see
+-- repo.is_trusted). Both default to false, so a fresh install refuses
+-- both until the config file says otherwise.
 
 local config = {}
 
@@ -184,7 +190,7 @@ local function resolve_repos(cfg_file)
   return { "https://github.com/gretagen/zeta-index" }
 end
 
--- Resolve the commit pool size: how many packages may be "provided" at the
+-- Resolve the commit pool size: how many constructs may be "provided" at the
 -- same time. ZETA_JOBS (env) > config file `jobs` > default 2. The value
 -- "nproc" (or the nproc global in the config file) means every core.
 local function resolve_jobs(cfg_file)
@@ -195,7 +201,7 @@ local function resolve_jobs(cfg_file)
   return 2
 end
 
--- Packages -Solve must never reinstall. Replacing any of these under a running
+-- Constructs -Solve must never reinstall. Replacing any of these under a running
 -- system breaks processes already linked against the old build: reinstalling
 -- ncurses, for example, leaves every subsequent shell printing
 -- "no version information available" for the rest of the session -- and ZETA
@@ -278,6 +284,12 @@ function config.load(script_dir)
       (getenv("ZETA_QUOTES") == "false" or getenv("ZETA_QUOTES") == "0")
       or (cfg_file and cfg_file.quotes == false)
     ),
+    hunfree = (getenv("ZETA_HUNFREE") == "true" or getenv("ZETA_HUNFREE") == "1")
+              or (cfg_file and cfg_file.hunfree == true)
+              or false,
+    thirdparty = (getenv("ZETA_THIRDPARTY") == "true" or getenv("ZETA_THIRDPARTY") == "1")
+              or (cfg_file and cfg_file.thirdparty == true)
+              or false,
   }
   return _cfg
 end

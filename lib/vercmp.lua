@@ -68,8 +68,6 @@ function vercmp.compare(a, b)
   end
 end
 
-local OPS = { ">=", "<=", "==", "~=", ">", "<", "=" }
-
 -- parse_dep("pcre2>=10.42") -> { name="pcre2", op=">=", version="10.42" }
 -- parse_dep("libffi")       -> { name="libffi", op=nil, version=nil }
 function vercmp.parse_dep(spec)

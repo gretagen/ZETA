@@ -3,12 +3,13 @@
 
 local lib = require("lib")
 local checksum = require("checksum")
+local log = require("log")
 local path = require("path")
 local suite = lib.new_suite("checksum")
 
 local PAYLOAD = path.join(lib.root, "packages", "hello", "hello-1.0.tar.gz")
 -- Local fixture GOOD digest (regenerated fixture, gitignored /packages/).
-local GOOD = "14086da83aa3001be9bf61076502ce8230efcad67dce1c2cf35a29c4154e47fc"
+local GOOD = "731887527d1a72c57d1e64bad85cc341a4285354e773b2cd277420b744df2943"
 
 suite:test("native tool verifies a real payload", function()
   local ok, got = checksum.verify(PAYLOAD, GOOD)
@@ -36,6 +37,25 @@ end)
 suite:test("expected digest is lowercased before comparison", function()
   local ok = checksum.verify(PAYLOAD, GOOD:upper())
   lib.assert_true(ok, "uppercase expected digest should verify")
+end)
+
+suite:test("silent skips the detail line", function()
+  local file = path.join(lib.tmp_root, "silent-payload")
+  lib.write(file, "payload")
+  local digest = require("sha256").file(file)
+  local saved, out = print, nil
+  print = function(s) out = s end
+  log.set_quiet(false)
+  local ok = checksum.verify(file, digest)
+  local loud = out
+  out = nil
+  local ok2 = checksum.verify(file, digest, { silent = true })
+  local quiet = out
+  print = saved
+  log.set_quiet(false)
+  lib.assert_true(ok and ok2, "verification failed")
+  lib.assert_true(loud ~= nil, "default must print the detail line")
+  lib.assert_nil(quiet, "silent must not print the detail line")
 end)
 
 return suite

@@ -1,11 +1,11 @@
--- reserve.lua -- the isolated package store (/zeta/reserve).
+-- reserve.lua -- the isolated construct store (/zeta/reserve).
 --
 -- Layout (mirrors /nix/store + a profile, exposed FHS-style):
---   <reserve_dir>/<name>-<version>/   self-contained root: package + all deps
---   <reserve_dir>/profile/bin/        wrappers exposing the package's own
+--   <reserve_dir>/<name>-<version>/   self-contained root: construct + all deps
+--   <reserve_dir>/profile/bin/        wrappers exposing the construct's own
 --                                     binaries under their original names
 --   <root>/usr/bin/<name> ->          symlinks into profile/bin so isolated
---   <root>/usr/sbin/<name>            packages run from the default PATH
+--   <root>/usr/sbin/<name>            constructs run from the default PATH
 --
 -- Profile entries are small shell wrappers, not bare symlinks: binaries in
 -- the store must resolve their libraries inside the store, and the dynamic
@@ -30,7 +30,7 @@ local path = require("path")
 local config = require("config")
 local log = require("log")
 
--- Store path for a package version. Version is sanitized because it becomes
+-- Store path for a construct version. Version is sanitized because it becomes
 -- a directory name (manifest versions are trusted-ish but never worth
 -- trusting with a path).
 function reserve.store_path(name, version)
@@ -194,8 +194,8 @@ local function wrapper_body(store, rel)
     .. "exec " .. path.quote(target) .. " \"$@\"\n"
 end
 
--- Create profile wrappers for every binary the package itself owns. `files`
--- is the package's own owned-rel list (dependencies' binaries stay hidden,
+-- Create profile wrappers for every binary the construct itself owns. `files`
+-- is the construct's own owned-rel list (dependents' binaries stay hidden,
 -- they exist only for the store's internals, like nixpkgs).
 -- Returns the list of wrapper paths created.
 function reserve.link_profile(store, files)
@@ -244,7 +244,7 @@ function reserve.unlink_profile(store)
 end
 
 -- FHS system links: /usr/bin/<name> and /usr/sbin/<name> pointing at the
--- profile wrappers, so isolated packages are runnable from the default PATH
+-- profile wrappers, so isolated constructs are runnable from the default PATH
 -- with no environment changes. A link target must be the wrapper (never the
 -- store binary directly) so library resolution works -- either through the
 -- wrapper's RPATH stamping or its LD_LIBRARY_PATH fallback.

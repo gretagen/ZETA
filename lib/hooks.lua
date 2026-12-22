@@ -1,6 +1,6 @@
--- hooks.lua -- runtime execution of post-transaction package hooks.
+-- hooks.lua -- runtime execution of post-transaction construct hooks.
 --
--- A package may ship hook files under usr/share/zeta/hooks/*.hook (the
+-- A construct may ship hook files under usr/share/zeta/hooks/*.hook (the
 -- toolchain validates and packages these at build time). Each hook is a
 -- pure-data Lua file returning:
 --
@@ -11,14 +11,14 @@
 --   }
 --
 -- After an install transaction completes, every hook installed in the root
--- is evaluated against the set of packages just installed. Hooks whose
+-- is evaluated against the set of constructs just installed. Hooks whose
 -- trigger matches and whose action.when == "post" have action.exec run
--- through the shell. This lets a package perform post-install work that
+-- through the shell. This lets a construct perform post-install work that
 -- depends on its payload being committed and its dependencies present
 -- (e.g. dkms rebuilding kernel modules after the driver source lands).
 --
--- Executed commands carry the same trust as a package's install/build
--- functions: the hook ships inside the package itself, so it is no more or
+-- Executed commands carry the same trust as a construct's install/build
+-- functions: the hook ships inside the construct itself, so it is no more or
 -- less privileged than the code that staged its payload.
 --
 -- Security notes:
@@ -29,8 +29,8 @@
 --     privileges. The sandbox does NOT restrict what exec can do.
 --   * Hook files and their parent directories must be owned by root and not
 --     writable by group or world (see check_hook_safety).
---   * A hook's trigger target is validated against the package that owns the
---     hook file in the database. Hooks targeting unrelated packages or with
+--   * A hook's trigger target is validated against the construct that owns the
+--     hook file in the database. Hooks targeting unrelated constructs or with
 --     no target (global) are warned about but still allowed.
 
 local hooks = {}
@@ -70,7 +70,6 @@ end
 local function check_hook_safety(filepath)
   local root = config.get().root
 
-  -- Check the hook file itself.
   local uid, perms = path.stat_owner_and_perms(filepath)
   if not uid then
     return nil, ("could not stat hook %s"):format(filepath)
@@ -107,7 +106,7 @@ local function check_hook_safety(filepath)
 end
 
 -- True when the hook's trigger matches a transaction that installed any of
--- `installed` (a set of package names). A trigger with no target list fires
+-- `installed` (a set of construct names). A trigger with no target list fires
 -- on every install transaction.
 local function trigger_matches(trigger, installed)
   if trigger.op and trigger.op ~= "install" then return false end
@@ -122,7 +121,7 @@ local function trigger_matches(trigger, installed)
   return true
 end
 
--- Run hooks. `installed` is a map of package names -> true for every package
+-- Run hooks. `installed` is a map of construct names -> true for every construct
 -- installed by the just-completed transaction. Hooks are executed in `order`
 -- ascending; failures are logged and collected, never fatal (the payload is
 -- already committed and recorded). Returns the number of hooks that failed.
@@ -151,7 +150,7 @@ function hooks.run_installed(installed)
       if not ok then
         log.warn(tostring(hook))
       else
-        -- Security: validate that the trigger targets the owning package.
+        -- Security: validate that the trigger targets the owning construct.
         local root = config.get().root
         local rel = filepath:match("^" .. root .. "/?(.*)")
         if rel then

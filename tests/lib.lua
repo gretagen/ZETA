@@ -118,16 +118,6 @@ function lib.assert_nil(v, msg)
   if v ~= nil then fail(msg or ("assert_nil: expected nil, got %q"):format(tostring(v))) end
 end
 
--- fn must raise; optionally assert the error message contains `pattern`.
-function lib.assert_error(fn, pattern, msg)
-  local ok, err = pcall(fn)
-  if ok then fail(msg or "assert_error: expected an error, none raised") end
-  if pattern and not tostring(err):find(pattern, 1, true) then
-    fail(("%s: error %q does not contain %q"):format(msg or "assert_error", tostring(err), pattern))
-  end
-  return err
-end
-
 function lib.assert_contains(hay, needle, msg)
   if not tostring(hay):find(tostring(needle), 1, true) then
     fail(("%s: %q does not contain %q"):format(msg or "assert_contains", tostring(hay), tostring(needle)))

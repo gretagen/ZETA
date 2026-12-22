@@ -75,18 +75,18 @@ suite:test("db.record isolated entries live in their own registry", function()
   local found = false
   for _, n in ipairs(names) do if n == "hello" then found = true end end
   lib.assert_true(found, "list_isolated contains hello")
-  for _, n in ipairs(db.list_packages()) do
-    lib.assert_false(n == "hello", "list_packages must not contain isolated hello")
+  for _, n in ipairs(db.list_constructs()) do
+    lib.assert_false(n == "hello", "list_constructs must not contain isolated hello")
   end
 
-  -- A system package with the same name coexists.
+  -- A system construct with the same name coexists.
   db.record("hello", { name = "hello", version = "2.0", deps = {} }, { "usr/bin/hello" }, {})
-  lib.assert_eq(db.kind("hello"), "package", "system copy registered")
+  lib.assert_eq(db.kind("hello"), "construct", "system copy registered")
   lib.assert_true(db.isolated("hello"), "isolated copy still registered")
 
   db.delete_isolated("hello")
   lib.assert_false(db.isolated("hello"), "isolated entry deleted")
-  lib.assert_eq(db.kind("hello"), "package", "system copy untouched")
+  lib.assert_eq(db.kind("hello"), "construct", "system copy untouched")
 end)
 
 suite:test("reserve.store_path joins and sanitizes the version", function()
@@ -98,7 +98,7 @@ suite:test("reserve.store_path joins and sanitizes the version", function()
     path.join(cfg.reserve_dir, "pkg-1.0_evil"), "version must not carry a path")
 end)
 
-suite:test("link_profile creates bare-name wrappers for the package's own binaries", function()
+suite:test("link_profile creates bare-name wrappers for the construct's own binaries", function()
   local root = fresh()
   local cfg = config.get()
   local store = path.join(cfg.reserve_dir, "wmaker-0.96.0")
@@ -162,7 +162,7 @@ suite:test("delete_store refuses paths outside the reserve dir", function()
   lib.assert_false(ok, "must refuse /etc")
   lib.assert_contains(tostring(err), "outside", "error explains the refusal")
 
-  local ok2, err2 = reserve.delete_store(nil)
+  local ok2 = reserve.delete_store(nil)
   lib.assert_false(ok2, "must refuse nil")
 
   local store = path.join(cfg.reserve_dir, "x-1.0")
@@ -262,14 +262,14 @@ suite:test("-Solve targets the matching registry", function()
   db.record("world", { name = "world", version = "1.0", deps = {} },
     { "usr/bin/world" }, {})
 
-  -- System mode refuses an isolated-only package; isolate mode refuses a
-  -- package that only exists system-side; unknown names are refused outright.
+  -- System mode refuses an isolated-only construct; isolate mode refuses a
+  -- construct that only exists system-side; unknown names are refused outright.
   lib.assert_eq(actions.solve({ "hello" }, { pass = true }), 1,
-    "isolated-only package needs --isolate")
+    "isolated-only construct needs --isolate")
   lib.assert_eq(actions.solve({ "world" }, { isolate = true, pass = true }), 1,
-    "system-only package cannot be solved isolated")
+    "system-only construct cannot be solved isolated")
   lib.assert_eq(actions.solve({ "ghost" }, { pass = true }), 1,
-    "unknown package refused")
+    "unknown construct refused")
 end)
 
 local function cmd_ok(cmd)
