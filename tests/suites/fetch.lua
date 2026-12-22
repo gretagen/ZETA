@@ -128,6 +128,44 @@ suite:test("fetch.get_parallel handles empty list", function()
   lib.assert_eq(#results, 0)
 end)
 
+suite:test("fetch.get_parallel fires on_complete for local items", function()
+  local src_dir = lib.tmpdir("cb-src")
+  lib.write(path.join(src_dir, "a.txt"), "alpha")
+  local dst_dir = lib.tmpdir("cb-dst")
+  local items = {
+    { url = path.join(src_dir, "a.txt"), dest = path.join(dst_dir, "a.txt"), _name = "a" },
+    { url = path.join(src_dir, "nope.txt"), dest = path.join(dst_dir, "b.txt"), _name = "b" },
+  }
+  local seen = {}
+  fetch.get_parallel(items, {
+    on_complete = function(item, res)
+      seen[#seen + 1] = { name = item._name, dest = res.dest, err = res.err }
+    end,
+  })
+  lib.assert_eq(#seen, 2)
+  lib.assert_eq(seen[1].name, "a")
+  lib.assert_true(seen[1].dest ~= nil, "success delivered to callback")
+  lib.assert_eq(seen[2].name, "b")
+  lib.assert_true(seen[2].err ~= nil, "failure delivered to callback")
+end)
+
+suite:test("fetch.get_parallel on_complete may abort the batch", function()
+  local src_dir = lib.tmpdir("cb-abort-src")
+  lib.write(path.join(src_dir, "a.txt"), "alpha")
+  local dst_dir = lib.tmpdir("cb-abort-dst")
+  local ok = pcall(fetch.get_parallel, {
+    { url = path.join(src_dir, "a.txt"), dest = path.join(dst_dir, "a.txt"), _name = "a" },
+  }, {
+    on_complete = function() error("boom", 0) end,
+  })
+  lib.assert_true(not ok, "a throwing callback must propagate out of get_parallel")
+end)
+
+suite:test("fetch.settle_row is a no-op with no open row", function()
+  fetch.settle_row()
+  lib.assert_true(true)
+end)
+
 suite:test("slow ticker fires immediately when after=0, then stays quiet", function()
   local tick = fetch._slow_ticker(0, 15, true, { "quote-a", "quote-b" })
   local first = tick()

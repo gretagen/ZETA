@@ -300,6 +300,8 @@ local quotes = {
   solve = {
   	"The solver of the absolute fabric.",
   	"Seriously...",
+  	"Let's solve this thing",
+  	"It's such a mystery",
   	"Are you... are you sure you're solving these correctly?",
   	"It's such an enigma.",
   	"Hmm, lemme fix that.",
