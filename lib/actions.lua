@@ -716,10 +716,11 @@ end
 -- everything. Returns 0 on success, 1 on the first hard failure, which stops
 -- the batch exactly like the old per-name loop did.
 --
--- Fetch, verify and staging are pipelined: every payload is verified and
--- staged into tmp as soon as it lands, while its siblings are still
--- downloading. Commit stays last, so nothing on disk is touched until every
--- construct is staged, and every failure path discards every staged tree.
+-- The phases run in sequence: every payload downloads first, one
+-- verify_all pass then checks the whole batch, and only then does staging
+-- extract behind the extract rows. Commit stays last, so nothing on disk is
+-- touched until every construct is staged, and every failure path discards
+-- every staged tree.
 local function run_install(job, flags)
 	local name = job.name
 	local plan = job.plan
@@ -727,8 +728,8 @@ local function run_install(job, flags)
 	local source = job.source
 	local isolate = flags.isolate == true
 	-- Was the caller's job right after confirm(); owning it here gives every
-	-- job its own fetch slice in the receipt. Overlapped verify/extract time
-	-- lands in this slice too, which is honest: that is when it ran.
+	-- job its own fetch slice in the receipt. Verify and extract carry their
+	-- own marks below, so the slice is the pure download time.
 	profile.mark("fetch")
 
 	local installed = {}
@@ -736,25 +737,23 @@ local function run_install(job, flags)
 	local staged = {}
 
 	-- The work list: everything that is really going to be staged, built
-	-- before the fetch so the pipeliner below knows the whole plan up
-	-- front. An isolated install stages the whole plan; a system install
-	-- skips what is already provided (unless --force says otherwise).
+	-- before the fetch so the phases below know the whole plan up front.
+	-- An isolated install stages the whole plan; a system install skips
+	-- what is already provided (unless --force says otherwise).
 	local todo = {}
-	local plan_by_name = {}
 	for _, item in ipairs(plan) do
 		if isolate or not (db.is_installed(item.name) and not flags.force) then
 			todo[#todo + 1] = item
-			plan_by_name[item.name] = item
 		else
 			log.warn(("%s already provided, skipping"):format(item.name))
 		end
 	end
 
-	-- Phase 1: resolve what has to be downloaded. Cached payloads queue
-	-- for staging during the downloads below; the target never joins the
-	-- queue, it extracts after the batch with its own member listing.
+	-- Phase 1: resolve what has to be downloaded. Cached payloads land in
+	-- pre_fetched right away; only the misses join the batch below. Nothing
+	-- stages yet: the whole batch is verified in one pass after the last
+	-- transfer, so the output never interleaves verify lines with the bar.
 	local fetch_items = {}
-	local queue = {}
 	for _, item in ipairs(todo) do
 		local info, err = builder.fetch_payload(item.manifest, {
 			local_dir = item.manifest._local_dir,
@@ -762,9 +761,6 @@ local function run_install(job, flags)
 		if info then
 			if info.cached then
 				pre_fetched[item.name] = info.cached
-				if item.name ~= name then
-					queue[#queue + 1] = item
-				end
 			elseif info.url then
 				fetch_items[#fetch_items + 1] = {
 					url = info.url,
@@ -778,48 +774,16 @@ local function run_install(job, flags)
 		end
 	end
 
-	-- Stage one construct into tmp while the batch is still downloading.
-	-- The batch bar is settled first so step/ok output lands on a clean
-	-- line (it repaints below on the next tick); file chatter (tar -v)
-	-- stays off exactly as the extract row used to gate it. stage_one
-	-- verifies the sha256 itself when `verified` is not passed, so this
-	-- is verify+stage in one call. Throws: the caller aborts the batch
-	-- and discards every staged tree, the system stays untouched.
-	local function stage_now(item, payload)
-		fetch.settle_row()
-		local prev_silent = log.is_file_silent()
-		log.set_file_silent(true)
-		local ok, res = pcall(builder.stage_one, item.manifest, {
-			local_dir = item.manifest._local_dir,
-			payload = payload,
-		})
-		log.set_file_silent(prev_silent)
-		if not ok then error(res, 0) end
-		staged[item.name] = res
-	end
-
-	-- Every payload is verified and staged as soon as it lands, behind its
-	-- siblings' downloads. The target is held back for its dedicated
-	-- extract row; a failed download aborts here instead of after the
-	-- whole batch.
+	-- Record each payload as it lands; a failed download aborts the batch
+	-- right here instead of after the whole run. Staging deliberately waits:
+	-- stage_one would verify the sha256 itself when `verified` is not passed,
+	-- which is what used to scatter verify lines through the download bar.
 	local function on_complete(entry, result)
 		local n = entry._name
 		if result.err then
 			error(("download failed for %s: %s"):format(n, result.err), 0)
 		end
 		pre_fetched[n] = result.dest
-		local item = plan_by_name[n]
-		if item and n ~= name and not staged[n] then
-			stage_now(item, result.dest)
-		end
-	end
-
-	-- One already-cached construct per idle monitor tick.
-	local function on_idle()
-		local item = table.remove(queue, 1)
-		if item and not staged[item.name] then
-			stage_now(item, pre_fetched[item.name])
-		end
 	end
 
 	if #fetch_items > 0 then
@@ -827,7 +791,6 @@ local function run_install(job, flags)
 			max_jobs = 4,          -- fewer, fatter streams; see fetch.lua
 			heavy_first = true,    -- the big tarball owns an early stream
 			on_complete = on_complete,
-			on_idle = on_idle,
 		})
 		if not ok then
 			fetch.settle_row()
@@ -837,14 +800,14 @@ local function run_install(job, flags)
 		end
 	end
 
-	-- Residual: what the batch could not stage (payload-less items, queue
-	-- leftovers, the target). Verify everything left before touching the
-	-- system: a corrupt archive aborts here with nothing committed, and
-	-- every failure path above and below discards all staged trees.
+	-- Phase 2: one verify pass over every payload in the batch, cached or
+	-- just downloaded, before anything is unpacked: a corrupt archive
+	-- aborts here with nothing committed, and every failure path above and
+	-- below discards all staged trees.
 	profile.mark("verify")
 	local verify_items = {}
 	for _, item in ipairs(todo) do
-		if not staged[item.name] and pre_fetched[item.name] then
+		if pre_fetched[item.name] then
 			verify_items[#verify_items + 1] = {
 				manifest = item.manifest,
 				payload = pre_fetched[item.name],
@@ -858,9 +821,8 @@ local function run_install(job, flags)
 		log.error(tostring(verr))
 		return 1
 	end
-	-- All payloads are on disk now. Deps staged during the download ran
-	-- before this preflight (an ENOSPC there aborts cleanly instead);
-	-- everything left is guarded here exactly as before.
+	-- Every payload is on disk and verified now. The staging preflight runs
+	-- before the first extract, so an ENOSPC aborts with nothing staged.
 	local all_payloads = {}
 	for _, item in ipairs(todo) do
 		local p = pre_fetched[item.name]
@@ -899,15 +861,13 @@ local function run_install(job, flags)
 		end
 	end
 
-	-- Phase 3: anything the pipeliner did not stage (payload-less deps,
-	-- queue leftovers) extracts behind the dependents row; usually none,
-	-- since deps stage during the download. Nothing commits until every
-	-- construct is staged successfully.
-	--
-	-- Two phases, each with its own counter: the remaining dependents
-	-- stage behind one row that rewrites in place, then the last archive
-	-- extracts alone with its member listing -- that final listing is the
-	-- construct the user actually asked for. --silence still suppresses it.
+	-- Phase 3: staging. Nothing was extracted during the download, so the
+	-- whole batch lands here, in two phases with their own counter: every
+	-- construct but the last stages behind one row that rewrites in place,
+	-- then the last archive extracts alone with its member listing -- that
+	-- final listing is the construct the user actually asked for. Nothing
+	-- commits until every construct is staged successfully. --silence
+	-- still suppresses the listing.
 	local unstaged_deps = {}
 	local total = #todo
 	for i = 1, total - 1 do
@@ -941,8 +901,7 @@ local function run_install(job, flags)
 
 	-- The last archive: the member listing the user asked for. Guarded --
 	-- `todo` is empty when every plan item was already provided and nothing
-	-- was --force'd, and todo[0] would be nil; a target the pipeliner
-	-- already staged (it never stages the target) is skipped too.
+	-- was --force'd, and todo[0] would be nil.
 	if total > 0 and not staged[todo[total].name] then
 		local last = todo[total]
 		local m = last.manifest
