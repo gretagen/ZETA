@@ -149,7 +149,7 @@ local quotes = {
   },
   
   default = {
-    "So. How are you holding up? BECAUSE I'M A POTATO.",*
+    "So. How are you holding up? BECAUSE I'M A POTATO.",
     "Engine start, no problem.",
     "I certainly hope you know what you're doing.",
     "I hope this letter finds you with the best of health, as for myself I'm going well.",
