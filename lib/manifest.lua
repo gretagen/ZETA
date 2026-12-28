@@ -222,6 +222,97 @@ function manifest.load_string(src, name)
   return m
 end
 
+-- Pretty-print a normalized manifest as an indented Lua table literal.
+-- Field order follows KNOWN_KEYS so the output is stable and diffable.
+-- Hooks render as <function name> instead of vanishing into nil.
+function manifest.format(m)
+  local lines
+  local emit_body, emit_keyval, emit_elem
+
+  local function pad(n)
+    return string.rep("  ", n)
+  end
+
+  -- Pure sequences (deps, files) print one element per line; keyed tables
+  -- (archive, dep constraints) print sorted fields so pairs() order never
+  -- shuffles the output between runs.
+  local function is_array(t)
+    local n = 0
+    for k in pairs(t) do
+      if type(k) ~= "number" then return false end
+      n = n + 1
+    end
+    return n == #t
+  end
+
+  emit_keyval = function(key, val, indent)
+    local t = type(val)
+    if t == "function" then
+      lines[#lines + 1] = pad(indent) .. key .. " = <function " .. key .. ">,"
+    elseif t == "table" then
+      if next(val) == nil then
+        lines[#lines + 1] = pad(indent) .. key .. " = {},"
+      else
+        lines[#lines + 1] = pad(indent) .. key .. " = {"
+        emit_body(val, indent + 1)
+        lines[#lines + 1] = pad(indent) .. "},"
+      end
+    elseif t == "string" then
+      lines[#lines + 1] = pad(indent) .. key .. " = " .. string.format("%q", val) .. ","
+    else
+      lines[#lines + 1] = pad(indent) .. key .. " = " .. tostring(val) .. ","
+    end
+  end
+
+  emit_elem = function(val, indent)
+    local t = type(val)
+    if t == "table" then
+      if next(val) == nil then
+        lines[#lines + 1] = pad(indent) .. "{},"
+      else
+        lines[#lines + 1] = pad(indent) .. "{"
+        emit_body(val, indent + 1)
+        lines[#lines + 1] = pad(indent) .. "},"
+      end
+    elseif t == "string" then
+      lines[#lines + 1] = pad(indent) .. string.format("%q", val) .. ","
+    elseif t == "function" then
+      lines[#lines + 1] = pad(indent) .. "<function>,"
+    else
+      lines[#lines + 1] = pad(indent) .. tostring(val) .. ","
+    end
+  end
+
+  emit_body = function(t, indent)
+    if is_array(t) then
+      for _, v in ipairs(t) do emit_elem(v, indent) end
+      return
+    end
+    local keys = {}
+    for k in pairs(t) do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    for _, k in ipairs(keys) do
+      local key
+      if type(k) == "string" and k:match("^[%a_][%w_]*$") then
+        key = k
+      else
+        key = "[" .. string.format("%q", tostring(k)) .. "]"
+      end
+      emit_keyval(key, t[k], indent)
+    end
+  end
+
+  lines = { "{" }
+  for _, k in ipairs(KNOWN_KEYS) do
+    local v = m[k]
+    if v ~= nil then
+      emit_keyval(k, v, 1)
+    end
+  end
+  lines[#lines + 1] = "}"
+  return table.concat(lines, "\n")
+end
+
 -- A manifest fetched from <repo>/<name>/package.lua (or a local
 -- <pkgdir>/package.lua) must declare the name it was requested under, so a
 -- repo can't serve a mismatched construct.

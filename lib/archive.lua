@@ -84,7 +84,10 @@ function archive.entries(archive_file)
           typ = "file"
         end
         local rel = rel_of(info.name)
-        if rel ~= "" then
+        -- Skip "" and the archive's own "." root marker (tar often lists
+        -- "./" first). A "." entry would count as a second top-level name
+        -- and break p:unpack's single-source-directory detection.
+        if rel ~= "" and rel ~= "." then
           entries[#entries + 1] = { path = rel, type = typ, target = target, raw = info.name }
         end
       end

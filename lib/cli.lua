@@ -2,7 +2,8 @@
 --
 -- Command tokens start with a single dash and match the documented forms
 -- (-Provide, -LocalProvide, -ReProvide, -Solve, -Delete, -List, -Localize,
--- -Help). Match is case-insensitive so -provide and -PROVIDE also work. Flags
+-- -Inspect, -Help). Match is case-insensitive so -provide and -PROVIDE also
+-- work. Flags
 -- start with a double dash (--pass, --force, --detail,
 -- --silence, --jobs, --help, --isolate, --allow-heavy-and-proprietaryslop,
 -- --trust-thirdparty).
@@ -24,6 +25,7 @@ local COMMANDS = {
   delete = true,
   list = true,
   localize = true,
+  inspect = true,
   test = true,
   forget = true,
   help = true,
@@ -33,6 +35,7 @@ local COMMANDS = {
 -- as it takes one registery name and validates it seperately.
 local ARITY = {
   localize = 1,
+  inspect = 1,
   test = 1,
   list = 1,
   transcend = 0,

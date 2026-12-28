@@ -147,7 +147,12 @@ local quotes = {
     "An array of life. Blooming.",
     "Error : quote not found",    
   },
-  
+
+  inspect = {
+    "Alright, let's see what's inside.",
+    "You ever look at someone and wonder : what is going on inside their head?",
+  },
+
   default = {
     "So. How are you holding up? BECAUSE I'M A POTATO.",
     "Engine start, no problem.",

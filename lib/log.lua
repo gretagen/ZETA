@@ -99,7 +99,7 @@ local FETCH_BULLET = " 󰦗 | " -- transfers: manifests, index
 local CHECK_BULLET = " 󱃲 - " -- dependency checks
 local TARGET_BULLET = " 󰏗 - " -- one block of an install listing
 local WARN_BULLET = " 󰀦 - " -- warnings
-local ERROR_BULLET = " 󰂧 - " -- errors
+local ERROR_BULLET = " !! - " -- errors
 local COMMIT_BULLET = " | 󰸞 " -- transaction summary
 local ANNOYING_PIECE_OF_SHIT_BULLET = " 󰸞  " -- ONLY HERE TO MAKE OUTPUT LOOK PRETTY WHEN THE LINES CUT OFF
 -- note to self : you just contradicted yourself you idiot, you use the bullet on top on almost every step

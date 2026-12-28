@@ -63,22 +63,23 @@ zeta | construct management system of Haliade
 Usage: zeta <command> [arguments] [flags]
 
 Commands:
-  -Provide <pkg>...       Provide constructs and their dependents from the remote repository
-  -ReProvide <pkg>...     Reinstall constructs even if they are already installed
-  -LocalProvide <pkg>...  Install constructs from the local /packages tree
-  -Solve <pkg>...         Repair a construct by reproviding its direct
+  -Provide <cns>...       Provide constructs and their dependents from the remote repository
+  -ReProvide <cns>...     Reinstall constructs even if they are already installed
+  -LocalProvide <cns>...  Install constructs from the local /packages tree
+  -Solve <cns>...         Repair a construct by reproviding its direct
                           dependents (the construct itself is left intact).
                           With --isolate, rebuild its whole reserved store
                           instead.
   -Transcend              Transcend all provided constructs to their latest versions
-  -Delete <pkg>...        Delete constructs, dependents cascade with them
+  -Delete <cns>...        Delete constructs, dependents cascade with them
   -List <registry>        List installed constructs and dependents
                           For listing, you must provide precisely 1 registry
                           supported registries: constructs, dependents, isolated
                           To show all registries at once, use "all"
 
   -Localize <query>       Search the index of constructs
-  -Test <pkg>             Verify a construct offline WITHOUT installing it
+  -Inspect <cns>          Inspect a construct manifest
+  -Test <cns>             Verify a construct offline WITHOUT installing it
   -Forget                 Delete all cached constructs
   -Help                   Show this help
 
@@ -1320,6 +1321,24 @@ function actions.localize(query)
 		print(fmt:format(r[1], r[2], r[3], r[4]))
 	end
 	return 0
+end
+
+-- -Inspect <cns>: print the remote manifest of a construct. Resolution is
+-- remote-only (repo.fetch_manifest walks the configured repos); nothing is
+-- installed or recorded.
+function actions.inspect(name)
+  name = path.sanitize_name(name)
+  if not name then
+    log.error("invalid construct name")
+    return 1
+  end
+  local m, err = repo.fetch_manifest(name)
+  if not m then
+    log.error(tostring(err))
+    return 1
+  end
+  print(manifest.format(m))
+  return 0
 end
 
 -- -Test <pkg>: strictly offline validation. Resolution is local-tree only
