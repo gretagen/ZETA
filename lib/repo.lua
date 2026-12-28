@@ -101,6 +101,9 @@ function repo.fetch_index()
                 name = entry.name,
                 version = type(entry.version) == "string" and entry.version or nil,
                 summary = type(entry.summary) == "string" and entry.summary or nil,
+                -- Manifest fingerprint (newer indexes); lets -Transcend spot
+                -- a same-version manifest change without downloading it.
+                file_hash = type(entry.file_hash) == "string" and entry.file_hash or nil,
                 -- Optional artifact repository label (newer indexes); nil when absent.
                 origin = type(entry.origin) == "string" and entry.origin ~= "" and entry.origin or nil,
               }

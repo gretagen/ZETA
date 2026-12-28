@@ -34,6 +34,7 @@ local db = {}
 
 local config = require("config")
 local log = require("log")
+local manifest = require("manifest")
 local path = require("path")
 local sandbox = require("sandbox")
 
@@ -563,6 +564,9 @@ function db.record(name, meta, files, opts)
     summary = meta.summary,
     url = meta.url,
     sha256 = meta.sha256,
+    -- What lands on disk, fingerprinted: lets -Transcend spot a manifest
+    -- change (e.g. a new install hook) on a same-version construct.
+    file_hash = manifest.file_fingerprint(meta),
     arch = meta.arch,
     prefix = meta.prefix,
     deps = deps,
@@ -585,6 +589,19 @@ function db.record(name, meta, files, opts)
   g:close()
   os.rename(t1, path.join(here, name, "meta.lua"))
   os.rename(t2, path.join(here, name, "files"))
+end
+
+-- Record the manifest fingerprint for an installed entry without touching
+-- its files. -Transcend uses this to adopt a baseline for entries recorded
+-- before file_hash existed, so the next sweep can skip them without a
+-- manifest download.
+function db.set_file_hash(name, fp)
+  ensure_migrated()
+  local m = db.get(name)
+  if not m or not fp then return false end
+  m.file_hash = fp
+  write_meta(name, m)
+  return true
 end
 
 -- Record that `pkg` depends on `dep`. No-op when `dep` is not installed (the

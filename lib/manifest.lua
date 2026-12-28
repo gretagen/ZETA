@@ -323,4 +323,52 @@ function manifest.check_name(m, expected)
   return true
 end
 
+-- Fingerprint of everything in a manifest that decides what lands on disk:
+-- payload identity, archive layout, files whitelist and whether an
+-- install/build hook is present. Canonical text + sha256 only (no bytecode):
+-- the toolchain indexer writes the same value into packages/index.lua and
+-- runs under a different Lua engine, so every step must be engine-neutral.
+-- Function BODIES are not hashed (see above); a body-only edit needs a
+-- version/url/sha touch to be noticed. deps/summary/test are excluded so
+-- metadata-only index edits do not trigger a re-stage on -Transcend.
+-- db.record stores it in meta.lua; -Transcend compares it against the
+-- index copy (fast path) or the freshly fetched manifest (slow paths).
+function manifest.file_fingerprint(m)
+  local parts = {}
+  local function scalar(k, v)
+    parts[#parts + 1] = k .. "=" .. tostring(v or "")
+  end
+  scalar("url", m.url)
+  scalar("sha256", m.sha256)
+  scalar("version", m.version)
+  scalar("build_system", m.build_system)
+  scalar("build_script", m.build_script)
+  local function dump_table(t, label)
+    if type(t) ~= "table" then
+      parts[#parts + 1] = label .. "=-"
+      return
+    end
+    local keys = {}
+    for k in pairs(t) do keys[#keys + 1] = tostring(k) end
+    table.sort(keys)
+    for _, k in ipairs(keys) do
+      parts[#parts + 1] = label .. "." .. k .. "=" .. tostring(t[k])
+    end
+  end
+  dump_table(m.archive, "archive")
+  dump_table(m.files, "files")
+  parts[#parts + 1] = "install=" .. (m.install and "1" or "0")
+  parts[#parts + 1] = "build=" .. (m.build and "1" or "0")
+  local tmp = os.tmpname()
+  local f = io.open(tmp, "wb")
+  if not f then return "" end
+  f:write(table.concat(parts, "\n"))
+  f:close()
+  local p = io.popen("sha256sum " .. path.quote(tmp), "r")
+  local out = p and p:read("*l") or ""
+  if p then p:close() end
+  os.remove(tmp)
+  return out:match("^%x+") or ""
+end
+
 return manifest

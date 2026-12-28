@@ -1815,9 +1815,13 @@ function actions.transcend(flags)
 	local index = repo.fetch_index()
 	if index then
 		local versions = {}
+		local index_fp = {}
 		for _, e in ipairs(index) do
 			if e.version and not versions[e.name] then
 				versions[e.name] = e.version
+			end
+			if e.file_hash and not index_fp[e.name] then
+				index_fp[e.name] = e.file_hash
 			end
 		end
 
@@ -1830,8 +1834,20 @@ function actions.transcend(flags)
 				-- than the index generation. The manifest is authoritative.
 				local m = repo.fetch_manifest(name)
 				if m then manifest_cache[name] = m end
-			elseif cur and vercmp.compare(cur.version, remote_ver) < 0 then
-				candidates[#candidates + 1] = name
+			elseif cur then
+				local behind = remote_ver and vercmp.compare(cur.version, remote_ver) < 0
+				-- Same-version manifest drift still needs the manifest in
+				-- hand: entries recorded before file_hash existed fetch once
+				-- to adopt a baseline (or catch up a hook), an index copy
+				-- that no longer matches the record means the manifest
+				-- changed since the last provide, and an index entry without
+				-- a fingerprint (hand-edited) is fetched conservatively.
+				local stale = not cur.file_hash
+					or not index_fp[name]
+					or index_fp[name] ~= cur.file_hash
+				if behind or stale then
+					candidates[#candidates + 1] = name
+				end
 			end
 		end
 
@@ -1905,6 +1921,38 @@ function actions.transcend(flags)
 					to = remote.version,
 					manifest = remote,
 				}
+			elseif cmp == 0 then
+				-- Same version, changed manifest: stage anyway so a fix
+				-- that rides in the manifest (an added install hook, a
+				-- new payload sha) still reaches an installed construct.
+				-- The fallback branches cover entries recorded before
+				-- file_hash existed: a hook-bearing manifest is always
+				-- worth one re-stage (the record then carries the
+				-- fingerprint and converges), a payload sha mismatch is
+				-- the only other drift signal available, and with
+				-- neither the current fingerprint is adopted as the
+				-- baseline so the next sweep can skip this construct.
+				local reason = nil
+				if cur.file_hash then
+					if cur.file_hash ~= manifest.file_fingerprint(remote) then
+						reason = "manifest changed"
+					end
+				elseif remote.install then
+					reason = "install hook added"
+				elseif cur.sha256 and remote.sha256 and cur.sha256 ~= remote.sha256 then
+					reason = "payload changed"
+				else
+					db.set_file_hash(name, manifest.file_fingerprint(remote))
+				end
+				if reason then
+					upgrades[#upgrades + 1] = {
+						name = name,
+						from = cur.version,
+						to = cur.version,
+						manifest = remote,
+						reason = reason,
+					}
+				end
 			end
 		end
 	end
@@ -2021,7 +2069,8 @@ function actions.transcend(flags)
 	for _, item in ipairs(plan) do
 		local u = upgrade_set[item.name]
 		if u then
-			print(("  will transcend %s %s to %s"):format(u.name, u.from, u.to))
+			print(("  will transcend %s %s to %s%s"):format(u.name, u.from, u.to,
+				u.reason and (" (" .. u.reason .. ")") or ""))
 			local new_deps = fresh_under(u.name, u.manifest)
 			if #new_deps > 0 then
 				log.warn(("there are new dependents to the %s construct."):format(u.name))
