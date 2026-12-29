@@ -2,7 +2,7 @@
 --
 
 local here = arg[0]:match("^(.*)[/\\][^/\\]*$") or "."
-package.path = here .. "/lib/?.lua;" .. package.path
+package.path = here .. "/lib/?.lua;" .. here .. "/lib/?/init.lua;" .. package.path
 
 local cli = require("cli")
 local log = require("log")

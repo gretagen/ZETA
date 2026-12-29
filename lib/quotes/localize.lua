@@ -1,0 +1,27 @@
+-- localize.lua -- quote group "localize".
+
+return {
+  "Searching the local repository. I am completely confident in my findings.",
+  "These aren't the constructs you are looking for.",
+  "Not all those who wander are lost.",
+  "To find yourself, think for yourself.",
+  "May your search yield more than just error logs.",
+  "The answer is out there... probably.",
+  "Querying the cosmos (or at least the construct repository)...",
+  "Seeking, and hopefully finding.",
+  "Scanning the horizon for matches.",
+  "What am I? Google?",
+  "Let's see what turns up when we shine a light here.",
+  "But you found me, congratulations, was it worth it?",
+  "To seek is to admit you don't already know everything.",
+  "Looking into the abyss, hoping it returns a construct name.",
+  "Let's see if what you're looking for actually exists.",
+  "Curiosity didn't kill the cat; it just made it run zeta -Localize.",
+  "Illuminating the dark corners of the repository...",
+  "Because scrolling blindly is a thing of the past.",
+  "You're so helpless without me guiding your search queries...",
+  "No matter where your constructs are, dependencies are always connected.",
+  "The boundary between local and remote is an illusion.",
+  "The truth... you can never know... the truth...",
+  "Error : quote not found",
+}

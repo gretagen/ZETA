@@ -187,7 +187,7 @@ function log.error(msg)
   settle()
   local q = quotes.is_enabled() and quotes.pick(quotes.error) or nil
   if q then
-    io.stderr:write(paint("red", ERROR_BULLET .. q) .. "\nCause: " .. msg .. "\n")
+    io.stderr:write(paint("red", ERROR_BULLET .. q) .. "\nIn layman's terms: " .. msg .. "\n")
   else
     io.stderr:write(paint("red", ERROR_BULLET .. "error") .. " " .. msg .. "\n")
   end

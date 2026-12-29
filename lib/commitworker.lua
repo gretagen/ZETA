@@ -22,7 +22,7 @@
 -- not a user-facing command.
 
 local here = arg[0]:match("^(.*)[/\\][^/\\]*$") or "."
-package.path = here .. "/?.lua;" .. package.path
+package.path = here .. "/?.lua;" .. here .. "/?/init.lua;" .. package.path
 
 local function die(msg)
   io.stderr:write("commitworker: " .. tostring(msg) .. "\n")
