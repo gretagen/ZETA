@@ -67,6 +67,7 @@ local dispatch = {
   delete = function(a, f) return actions.delete(a, f) end,
   list = function(a) return actions.list(a) end,
   localize = function(a) return actions.localize(a[1]) end,
+  inspect = function(a) return actions.inspect(a[1]) end,
   test = function(a, f) return actions.test(a[1], f) end,
   forget = function(a, f) return actions.forget(f.pass) end,
   help = function() actions.help() return 0 end,
