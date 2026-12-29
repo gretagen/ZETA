@@ -51,7 +51,7 @@ local quotes = {
     "Killing construct. No witnesses.",
     "Here's some lead for you to recycle!",
     "We sometimes don't need things anymore.",
-    "Try to avoid the garbage hurtling towards you." 
+    "Try to avoid the garbage hurtling towards you." ,
     "It's just data. It can always be unmade.",
     "Nothing personal, kid.",
     "It's fine, they were useless anyway",
@@ -531,7 +531,7 @@ local quotes = {
     "Hold on :",
     "Reminder :",
     "Remember that :",
-    "Dropped this :"
+    "Dropped this :",
     "Heads up :",
     "Notice :",
     "Just so you know :",
@@ -542,7 +542,7 @@ local quotes = {
     "Caution :",
     "Plot twist :",
     "Hold your horses :",
-    "*Sigh* :"
+    "*Sigh* :",
     "Attention :",
     "Attention please :",
     "Don't forget :",
