@@ -17,7 +17,7 @@ local function bad(args)
 end
 
 suite:test("every documented command parses", function()
-  for _, c in ipairs({ "-Provide", "-ReProvide", "-LocalProvide", "-Solve", "-Delete", "-Localize", "-Test" }) do
+  for _, c in ipairs({ "-Provide", "-ReProvide", "-LocalProvide", "-Solve", "-Delete", "-Localize", "-Inspect", "-Test" }) do
     local p = parse({ c, "pkg" })
     lib.assert_eq(p.args[1], "pkg")
   end
@@ -89,12 +89,14 @@ suite:test("missing argument is rejected", function()
   bad({ "-LocalProvide" })
   bad({ "-Solve" })
   bad({ "-Localize" })
+  bad({ "-Inspect" })
   bad({ "-Test" })
 end)
 
 suite:test("too many arguments is rejected for single-argument commands", function()
   bad({ "-List", "extra" })
   bad({ "-Localize", "a", "b" })
+  bad({ "-Inspect", "a", "b" })
   bad({ "-Test", "a", "b" })
 end)
 
