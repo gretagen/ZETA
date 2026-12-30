@@ -181,7 +181,8 @@ local TRUSTED_REPOS = {
   ["zeta-nemesis"] = true,
   ["zeta-monsters"] = true,
   ["extra-generators"] = true,
-}
+  ["hal-lynucks"] = true,
+ }
 
 function repo.is_trusted(label)
   return TRUSTED_REPOS[label] == true
